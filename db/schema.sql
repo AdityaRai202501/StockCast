@@ -1,0 +1,59 @@
+-- StockCast database schema (TimescaleDB / PostgreSQL 17).
+--
+-- Design:
+--   - symbols is a dimension/lookup table for tickers per exchange.
+--   - daily_prices is a TimescaleDB hypertable on `date`.
+--   - (symbol_id, date) is a composite primary key so reruns do not duplicate rows.
+--     TimescaleDB requires unique/primary keys on a hypertable to include the
+--     partitioning column (`date`).
+--   - Prices are NUMERIC for exact decimal storage.
+--
+-- NOTE: If an earlier version of daily_prices already exists (with an `id`
+-- primary key), drop it before running this file:
+--   DROP TABLE IF EXISTS daily_prices;
+
+CREATE TABLE IF NOT EXISTS symbols (
+    id          BIGSERIAL PRIMARY KEY,
+    ticker      TEXT NOT NULL,
+    exchange    TEXT NOT NULL,
+    market      TEXT NOT NULL CHECK (market IN ('IN', 'US')),
+    currency    TEXT NOT NULL CHECK (currency IN ('INR', 'USD')),
+    name        TEXT,
+    created_at  TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    UNIQUE (ticker, exchange)
+);
+
+CREATE TABLE IF NOT EXISTS daily_prices (
+    symbol_id   BIGINT NOT NULL REFERENCES symbols(id) ON DELETE CASCADE,
+    date        DATE NOT NULL,
+    close       NUMERIC(18, 6) NOT NULL CHECK (close > 0),
+    adj_close   NUMERIC(18, 6) NOT NULL CHECK (adj_close > 0),
+    volume      BIGINT,
+    source      TEXT,
+    fetched_at  TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    PRIMARY KEY (symbol_id, date)
+);
+
+-- Convert to a hypertable. Safe to run more than once using the catalog check.
+DO $$
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1
+        FROM timescaledb_information.hypertables
+        WHERE hypertable_name = 'daily_prices'
+    ) THEN
+        PERFORM create_hypertable(
+            'daily_prices',
+            'date',
+            if_not_exists => TRUE,
+            migrate_data => TRUE
+        );
+    END IF;
+END
+$$;
+
+-- Additional index for "latest prices per symbol" queries.
+-- The composite primary key already covers (symbol_id, date), but this makes
+-- the descending date order explicit for that access pattern.
+CREATE INDEX IF NOT EXISTS daily_prices_symbol_date_idx
+    ON daily_prices (symbol_id, date DESC);

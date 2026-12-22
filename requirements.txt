@@ -1,0 +1,6 @@
+numpy
+pandas
+scipy
+yfinance
+psycopg[binary]
+python-dotenv
