@@ -10,11 +10,14 @@ Endpoints:
 from __future__ import annotations
 
 from datetime import date, datetime, timezone
+from pathlib import Path
 from typing import Any, Literal
 
 import psycopg
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field
 
 from backend.api.db import (
@@ -32,17 +35,26 @@ from backend.api.forecast import (
     TRADING_DAYS_PER_YEAR,
     EngineError,
     annualized_sigma_from_adj_closes,
-    get_engine_binary,
-    initialize_engine,
+    garch_params_from_adj_closes,
+    initialize_engines,
+    run_garch_engine,
     run_gbm_engine,
 )
 
 
-ASSUMPTIONS_NOTE = (
+GBM_ASSUMPTIONS_NOTE = (
     "Simulated range from a GBM model using trailing 252-day adjusted-close "
     "log-return volatility (annualized, sample stdev, ddof=1). The range starts "
     "from the last available adjusted-close price. Drift is an explicit annualized "
     "input (default 0). This is a statistical range, not a prediction or investment advice."
+)
+
+GARCH_ASSUMPTIONS_NOTE = (
+    "Simulated range from a GARCH(1,1) model with Gaussian innovations. "
+    "Parameters are estimated by variance-target Gaussian QMLE on trailing 252-day "
+    "adjusted-close log returns (same window as GBM). The range starts from the last "
+    "available adjusted-close price. Drift is an explicit annualized input (default 0). "
+    "This is a statistical range, not a prediction or investment advice."
 )
 
 
@@ -88,7 +100,7 @@ class ForecastInputs(BaseModel):
     model_config = ConfigDict(extra="allow")
 
     s0: float
-    sigma_annual: float
+    sigma_annual: float | None = None
     mu_annual: float
     days: int
     sims: int
@@ -97,6 +109,12 @@ class ForecastInputs(BaseModel):
     last_data_date: str
     data_age_days: int
     price_field: str = "adj_close"
+    model: Literal["gbm", "garch"] = "gbm"
+    omega: float | None = None
+    alpha: float | None = None
+    beta: float | None = None
+    v0: float | None = None
+    garch_method: str | None = None
 
 
 class ForecastPath(BaseModel):
@@ -142,6 +160,7 @@ class ForecastResponse(BaseModel):
     exchange: str
     market: str
     currency: str
+    model: Literal["gbm", "garch"]
     inputs: ForecastInputs
     forecast: ForecastPath
     summary: ForecastSummary
@@ -153,7 +172,7 @@ from contextlib import asynccontextmanager
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
-    initialize_engine()
+    initialize_engines()
     yield
 
 
@@ -166,6 +185,17 @@ app.add_middleware(
     allow_methods=["GET", "OPTIONS"],
     allow_headers=["*"],
 )
+
+ROOT_DIR = Path(__file__).resolve().parents[2]
+FRONTEND_DIR = ROOT_DIR / "frontend"
+
+# Serve only the frontend folder (never project root / RESULTS.md / .env).
+app.mount("/static", StaticFiles(directory=str(FRONTEND_DIR)), name="static")
+
+
+@app.get("/", include_in_schema=False)
+def index() -> FileResponse:
+    return FileResponse(FRONTEND_DIR / "index.html")
 
 
 def _db_http_error(exc: DatabaseUnavailableError) -> HTTPException:
@@ -213,8 +243,6 @@ def health() -> HealthResponse | Any:
     return HealthResponse(status="ok", database=HealthDB(connected=True))
 
 
-# imported late to avoid circular/type clutter in module top-level
-from fastapi.responses import JSONResponse  # noqa: E402
 
 
 @app.get("/symbols", response_model=SymbolsResponse)
@@ -261,6 +289,7 @@ def forecast(
     sims: int = Query(default=10_000, ge=1_000, le=50_000),
     mu: float = Query(default=0.0, ge=-1.0, le=1.0),
     seed: int = Query(default=42, ge=0, le=4_294_967_295),
+    model: Literal["gbm", "garch"] = Query(default="gbm", description="Simulation model"),
 ) -> ForecastResponse:
     symbol = _get_symbol_or_404(ticker)
 
@@ -282,18 +311,80 @@ def forecast(
     adj_closes = [float(row["adj_close"]) for row in recent]
     last_data_date = str(recent[-1]["date"])
     s0 = adj_closes[-1]
-    sigma = annualized_sigma_from_adj_closes(adj_closes)
 
     try:
-        engine_payload = run_gbm_engine(
-            s0=s0,
-            mu=float(mu),
-            sigma=sigma,
-            days=int(days),
-            sims=int(sims),
-            seed=int(seed),
-            timeout_seconds=ENGINE_TIMEOUT_SECONDS,
-        )
+        last_date_obj = date.fromisoformat(last_data_date)
+    except ValueError:
+        last_date_obj = datetime.now(timezone.utc).date()
+    data_age_days = max(0, (datetime.now(timezone.utc).date() - last_date_obj).days)
+
+    try:
+        if model == "garch":
+            garch = garch_params_from_adj_closes(adj_closes, mu=float(mu))
+            sigma = float(garch["sigma_annual_from_v0"])
+            engine_payload = run_garch_engine(
+                s0=s0,
+                mu=float(mu),
+                omega=float(garch["omega"]),
+                alpha=float(garch["alpha"]),
+                beta=float(garch["beta"]),
+                v0=float(garch["v0"]),
+                days=int(days),
+                sims=int(sims),
+                seed=int(seed),
+                timeout_seconds=ENGINE_TIMEOUT_SECONDS,
+            )
+            assumptions_note = GARCH_ASSUMPTIONS_NOTE
+            assumptions = ForecastAssumptions(
+                note=assumptions_note,
+                volatility="GARCH(1,1) conditional variance from variance-target Gaussian QMLE on trailing 252 daily log adj_close returns",
+                drift="annualized drift input mu (default 0.0); GARCH mean uses mu*dt - 0.5*h_t",
+            )
+            inputs = ForecastInputs(
+                s0=s0,
+                sigma_annual=sigma,
+                mu_annual=float(mu),
+                days=int(days),
+                sims=int(sims),
+                seed=int(seed),
+                trailing_window_trading_days=TRAILING_WINDOW,
+                last_data_date=last_data_date,
+                data_age_days=data_age_days,
+                price_field="adj_close",
+                model="garch",
+                omega=float(garch["omega"]),
+                alpha=float(garch["alpha"]),
+                beta=float(garch["beta"]),
+                v0=float(garch["v0"]),
+                garch_method=str(garch["method"]),
+            )
+        else:
+            sigma = annualized_sigma_from_adj_closes(adj_closes)
+            engine_payload = run_gbm_engine(
+                s0=s0,
+                mu=float(mu),
+                sigma=sigma,
+                days=int(days),
+                sims=int(sims),
+                seed=int(seed),
+                timeout_seconds=ENGINE_TIMEOUT_SECONDS,
+            )
+            assumptions = ForecastAssumptions(note=GBM_ASSUMPTIONS_NOTE)
+            inputs = ForecastInputs(
+                s0=s0,
+                sigma_annual=sigma,
+                mu_annual=float(mu),
+                days=int(days),
+                sims=int(sims),
+                seed=int(seed),
+                trailing_window_trading_days=TRAILING_WINDOW,
+                last_data_date=last_data_date,
+                data_age_days=data_age_days,
+                price_field="adj_close",
+                model="gbm",
+            )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
     except EngineError as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
 
@@ -302,33 +393,14 @@ def forecast(
     if not isinstance(forecast_payload, dict) or not isinstance(summary_payload, dict):
         raise HTTPException(status_code=502, detail="forecast engine returned an invalid response")
 
-    try:
-        last_date_obj = date.fromisoformat(last_data_date)
-    except ValueError:
-        last_date_obj = datetime.now(timezone.utc).date()
-    data_age_days = max(0, (datetime.now(timezone.utc).date() - last_date_obj).days)
-
-    # Ensure the engine was actually the one we expect (startup should have built it).
-    get_engine_binary()
-
     return ForecastResponse(
         ticker=symbol["ticker"],
         exchange=symbol["exchange"],
         market=symbol["market"],
         currency=symbol["currency"],
-        inputs=ForecastInputs(
-            s0=s0,
-            sigma_annual=sigma,
-            mu_annual=float(mu),
-            days=int(days),
-            sims=int(sims),
-            seed=int(seed),
-            trailing_window_trading_days=TRAILING_WINDOW,
-            last_data_date=last_data_date,
-            data_age_days=data_age_days,
-            price_field="adj_close",
-        ),
+        model=model,
+        inputs=inputs,
         forecast=ForecastPath(**forecast_payload),
         summary=ForecastSummary(**summary_payload),
-        assumptions=ForecastAssumptions(note=ASSUMPTIONS_NOTE),
+        assumptions=assumptions,
     )

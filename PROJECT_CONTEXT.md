@@ -15,7 +15,7 @@ Two weeks of full-time work from about 21 December 2026, then 4–5 hours a week
 ## Environment and tools
 - CachyOS, local development.
 - TimescaleDB runs in Docker Compose (`timescale/timescaledb:2.32.3-pg17`, database `stocks`, password in `.env`). Keep the version tag pinned.
-- Frontend design: Penpot.
+- Frontend design: Penpot (template in file `New File 2`); approved visual direction is documented in `DESIGN_GUIDELINES.md`.
 - Git: keep `.env`, data and build files out of commits.
 
 ## Language rule
@@ -32,17 +32,19 @@ Two weeks of full-time work from about 21 December 2026, then 4–5 hours a week
 
 Each market needs its own trading calendar, time zone and risk-free rate. Check data terms for each source. Build India first, with market as a setting, then add US.
 
-## Architecture (planned; verify what runs today)
+## Architecture (current implementation)
 ```mermaid
 flowchart LR
   S[Price data source<br/>behind a swappable interface] --> P[Python data pipeline]
   P --> DB[(TimescaleDB)]
   DB --> API[FastAPI backend]
-  API -->|subprocess| MC[C++ Monte Carlo engine]
+  API -->|subprocess| MC[C++ Monte Carlo engines<br/>GBM default, GARCH optional]
   MC --> API
-  API --> UI[Web dashboard, Chart.js]
+  API --> UI[Plain JS dashboard, Chart.js]
   F[Filings and news, later] -.-> API
 ```
+
+The FastAPI backend serves both the JSON API and the dashboard (`/` and `/static` from `frontend/` only). Simulation is performed exclusively by the C++ engines; Python computes volatility/GARCH parameters, serves stored prices, and calls the engine binaries via an argument-list subprocess.
 
 ## Models
 Monte Carlo is the engine; these are the price models run inside it.
@@ -74,9 +76,19 @@ Kupiec POF test implemented for the 90% band and lower tail on non-overlapping w
 
 Stretch: Merton, US stocks, company profiles. Beta test if days 9–11 go well.
 
+## Run locally (2026-12-24)
+```bash
+docker compose up -d                         # TimescaleDB on 127.0.0.1:5432 (password from .env)
+.venv/bin/python -m uvicorn backend.api.app:app --host 127.0.0.1 --port 8000
+# Open http://127.0.0.1:8000
+.venv/bin/python -m pytest -q               # 12 tests (DB-dependent test skips if DB is down)
+```
+Pinned dependencies are in `requirements.txt`. Engines are built at API startup (`initialize_engines`), so a C++ compiler must be available. Nothing in the API falls back to CSV files, and no password or connection URL is logged or returned.
+
 ## Next steps
-1. Keep GBM as the default model and benchmark; GARCH(1,1) remains optional and is not adopted.
-2. Build the FastAPI bridge and basic chart page.
+1. Keep GBM as the default model and benchmark; GARCH(1,1) remains optional and is not adopted. Do not retune or rerun the existing backtests for dashboard changes.
+2. Review the current local FastAPI + Mineral Ivory dashboard work (uncommitted on `main`, 4 earlier local commits unpushed) before committing.
+3. Future work only after discussion: VaR/CVaR/beta, market/exchange selector, US market data, independently designed dark theme.
 
 ## Data checks (10 NSE stocks)
 - Verified range: 2021-12-01 to 2026-11-30, 1,235 distinct trading dates; 10 stocks x 1,235 = 12,350 rows; all 10 stocks share the same date set. End date is before today; treat as a fixed backtest set or refresh later.
@@ -98,15 +110,16 @@ US stocks, about 50 stocks, Merton and Heston, company profiles (with source and
 - Do not let an AI fill company facts from memory.
 - Check data licensing and SEBI and SEC rules before any public launch.
 
-## Current status (fill in)
+## Current status (2026-12-24)
 | Part | Works / partial / not started |
 |---|---|
-| Database | Working: TimescaleDB running in Docker; `symbols` and `daily_prices` confirmed; `daily_prices` is a hypertable with unique `(symbol_id, date)` |
+| Database | Working: TimescaleDB running in Docker (`timescale/timescaledb:2.32.3-pg17`); `symbols` and `daily_prices` confirmed; `daily_prices` is a hypertable with unique `(symbol_id, date)` |
 | Data pipeline | Working and verified for batch ingest: `backend/config/nse_stocks.json` + `scripts/ingest_nse.py`, swappable `PriceSource`; 10 NSE stocks, five years, 12,350 rows; raw close + adjusted close verified distinct where applicable; `ON CONFLICT DO UPDATE`; reruns leave row count unchanged at 12,350 and add no duplicates |
-| GBM | Working: C++ engine in `engine/src/simulate_cli.cpp` with explicit annualized `mu` and `sigma`, 252 trading days/year, deterministic `--seed`, and `--final-only`; `scripts/verify_gbm.py` passes all 10 formula/determinism/path checks; `scripts/backtest_gbm.py` runs the 10-stock walk-forward backtest with yearly coverage and Kupiec POF tests. Results are in `RESULTS.md`. Calibrated range simulator only: overall median MAPE does not beat the no-change baseline; not API-integrated |
+| GBM | Working: C++ engine in `engine/src/simulate_cli.cpp` with explicit annualized `mu` and `sigma`, 252 trading days/year, deterministic `--seed`, and `--final-only`; `scripts/verify_gbm.py` passes all 10 formula/determinism/path checks; `scripts/backtest_gbm.py` runs the 10-stock walk-forward backtest with yearly coverage and Kupiec POF tests. Results are in `RESULTS.md`. Calibrated range simulator only: overall median MAPE does not beat the no-change baseline |
 | Statistics | Partial — Kupiec POF test implemented for the 90% band and lower tail on non-overlapping windows; VaR, CVaR and beta not started |
-| GARCH | Optional, not adopted (decision 2026-12-22): C++ GARCH(1,1) engine in `engine/src/garch_cli.cpp` (Gaussian errors, daily `h`/`v0`, GBM-consistent drift) and Python Gaussian QMLE in `scripts/garch_estimation.py` (full and variance-target); `scripts/verify_garch.py` passes all 34 checks including 20,000-point QMLE recovery; `scripts/backtest_garch.py` runs both estimators on the same 1,930 origins/horizon/seeds as GBM. Under the pre-fixed criterion neither beat GBM: 90% coverage 89.27% (full) and 89.12% (VT) vs GBM 90.21%, while pooled interval scores were 26.7007% and 26.6415% vs GBM 26.6235% (both higher). 2026 coverage reported separately: 83.41% full, 82.20% VT (GBM 83.41%). Results in `GARCH_RESULTS.md`; retained for reference only |
+| GARCH | Optional, not adopted (decision 2026-12-22): C++ GARCH(1,1) engine in `engine/src/garch_cli.cpp` (Gaussian errors, daily `h`/`v0`, GBM-consistent drift) and Python Gaussian QMLE in `scripts/garch_estimation.py` (full and variance-target); `scripts/verify_garch.py` passes all 34 checks including 20,000-point QMLE recovery; `scripts/backtest_garch.py` runs both estimators on the same 1,930 origins/horizon/seeds as GBM. Under the pre-fixed criterion neither beat GBM: 90% coverage 89.27% (full) and 89.12% (VT) vs GBM 90.21%, while pooled interval scores were 26.7007% and 26.6415% vs GBM 26.6235% (both higher). 2026 coverage reported separately: 83.41% full, 82.20% VT (GBM 83.41%). Results in `GARCH_RESULTS.md`; retained for reference only. API/dashboard can run GARCH on demand, but GBM remains default |
 | Merton | Not started |
 | Heston | Not started |
-| FastAPI bridge | Not started (old Flask prototype exists in source repo, not copied here) |
-| Dashboard | Not started |
+| FastAPI bridge | Working (local): FastAPI serves `/health`, `/symbols`, `/prices/{ticker}`, `/forecast/{ticker}` and the frontend (`/`, `/static` from `frontend/` only). DB-backed with no CSV fallback, `.env` config, no credential/URL leakage, localhost-only CORS, startup build of both C++ engines, arg-list subprocess with 30 s timeout and max 2 concurrent runs. `/health` returns 503 when DB is down. Forecast supports `model=gbm` (default) and `model=garch` (optional), rejects unknown tickers and <253 prices, validates `days 1-60`, `sims 1000-50000`, `mu -1..1`, and includes `last_data_date`/`data_age_days` and assumption notes. Pydantic response models; 12 tests in `tests/test_api.py` (`.venv/bin/python -m pytest -q` → 12 passed, 1 upstream Starlette deprecation warning) |
+| Dashboard | Working (local, Mineral Ivory): plain HTML/CSS/JS only (no React/bundler/npm build) + locally vendored Chart.js 4.6.3 and self-hosted Newsreader v26 / IBM Plex Sans v23 / IBM Plex Mono v23 with licences/versions. Approved `DESIGN_GUIDELINES.md` implemented; older Graphite/Teal, Tokyo Night and Light Paper themes removed. Both charts are hidden initially; ticker dropdown starts at a disabled "Select a ticker" placeholder with no auto-selection or auto-load. Historical chart reveals and animates (420 ms `easeOutQuart`) on ticker selection and interval changes (`1M/6M/1Y/5Y`) only; forecast fan chart and resizes stay instant; `prefers-reduced-motion` disables animation. Model selector (GBM default / GARCH optional), loading/error/empty states (404/422/503/network), stale-request protection, fixed-seed note, data-age warning, API-provided currency, exact disclaimer and static backtest context. No buy/sell/target language; no `innerHTML` for API data; cache-busting `?v=2` on static assets |
+| Design docs | `DESIGN_GUIDELINES.md` is the single source of truth for frontend visual/UX direction; `docs/frontend-design.md` documents the implemented Mineral Ivory dashboard; Penpot template lives in Penpot file `New File 2` (pages `Tokens`, `Components`, `Screens`, `Theme variants`), not as repo code |

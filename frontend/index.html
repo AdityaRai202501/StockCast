@@ -1,0 +1,253 @@
+<!doctype html>
+<!--
+  StockCast dashboard (Mineral Ivory redesign)
+  - Plain HTML/CSS/JS served by FastAPI from /static.
+  - Preserves existing IDs/hooks used by frontend/js/app.js.
+  - Statistical simulation tool, not investment advice.
+-->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>StockCast — Quantitative Research Dashboard</title>
+  <meta name="description" content="StockCast is a statistical simulation dashboard for historical prices and model-based price ranges. Not investment advice.">
+  <link rel="stylesheet" href="/static/vendor/fonts/newsreader.css">
+  <link rel="stylesheet" href="/static/vendor/fonts/ibm-plex-sans.css">
+  <link rel="stylesheet" href="/static/vendor/fonts/ibm-plex-mono.css">
+  <link rel="stylesheet" href="/static/style.css?v=2">
+</head>
+<body>
+  <div class="page">
+    <header class="masthead">
+      <div class="masthead-inner">
+        <div class="brand-block">
+          <p class="brand-name">StockCast</p>
+          <p class="brand-tag">Quantitative research dashboard</p>
+        </div>
+        <div class="masthead-title-block">
+          <p class="eyebrow">Equity simulation workspace</p>
+          <h1 class="dashboard-title">Price range analysis</h1>
+          <p class="disclaimer" role="note">
+            <span class="disclaimer-label">Disclaimer</span>
+            Statistical simulation tool, not investment advice.
+          </p>
+        </div>
+        <div class="masthead-meta" aria-label="Model context">
+          <div class="meta-block">
+            <span class="meta-label">Default model</span>
+            <span class="meta-value">GBM</span>
+          </div>
+          <div class="meta-block">
+            <span class="meta-label">Engine</span>
+            <span class="meta-value">C++ Monte Carlo</span>
+          </div>
+        </div>
+      </div>
+    </header>
+
+    <main class="main">
+      <section class="panel controls-panel" aria-labelledby="controls-title">
+        <div class="panel-header">
+          <div>
+            <p class="section-index">01</p>
+            <h2 id="controls-title" class="section-title">Configuration</h2>
+            <p class="panel-subtitle">Select an equity, review historical prices, and run a simulated price range.</p>
+          </div>
+          <div class="panel-header-note">
+            <span class="note-label">Data source</span>
+            <span class="note-value">Local stored adjusted closes</span>
+          </div>
+        </div>
+
+        <div class="controls-grid">
+          <div class="field field-ticker">
+            <label for="ticker-select">Ticker</label>
+            <select id="ticker-select" name="ticker">
+              <option value="">Loading symbols...</option>
+            </select>
+            <p class="field-hint" id="ticker-hint">Loaded from the local database via /symbols.</p>
+          </div>
+
+          <div class="field field-interval">
+            <span class="label" id="interval-label">Historical interval</span>
+            <div class="button-row segmented" role="group" aria-labelledby="interval-label">
+              <button type="button" class="interval-btn" data-interval="1M" aria-pressed="false">1M</button>
+              <button type="button" class="interval-btn" data-interval="6M" aria-pressed="false">6M</button>
+              <button type="button" class="interval-btn is-active" data-interval="1Y" aria-pressed="true">1Y</button>
+              <button type="button" class="interval-btn" data-interval="5Y" aria-pressed="false">5Y</button>
+            </div>
+            <p class="field-hint">Range ends at the latest available stored price.</p>
+          </div>
+
+          <div class="field field-model">
+            <label for="model-select">Simulation model</label>
+            <select id="model-select" name="model">
+              <option value="gbm" selected>GBM (default benchmark)</option>
+              <option value="garch">GARCH(1,1) — variance-target QMLE (optional)</option>
+            </select>
+            <p class="field-hint">GBM is the default benchmark. GARCH(1,1) is optional and not a superior model.</p>
+          </div>
+
+          <div class="field field-days">
+            <label for="days-input">Forecast horizon (trading days)</label>
+            <div class="inline-input">
+              <input id="days-input" name="days" type="number" min="1" max="60" value="20" inputmode="numeric">
+              <button type="button" id="run-forecast-btn" class="primary-btn">Run forecast</button>
+            </div>
+            <p class="field-hint">Allowed range: 1–60 trading days. Default: 20.</p>
+          </div>
+        </div>
+
+        <div id="global-status" class="status status-info" role="status" aria-live="polite">
+          Loading symbols...
+        </div>
+      </section>
+
+      <section class="panel chart-panel" aria-labelledby="prices-title">
+        <div class="panel-header panel-header-row">
+          <div>
+            <p class="section-index">02</p>
+            <h2 id="prices-title" class="section-title">Historical adjusted close</h2>
+            <p class="panel-subtitle">Observed daily adjusted-close prices from stored market data. Not a live quote.</p>
+          </div>
+          <div class="meta-pill" id="prices-meta">No data loaded yet</div>
+        </div>
+        <div id="prices-status" class="status" role="status" aria-live="polite"></div>
+        <div class="chart-wrap" id="prices-chart-wrap" hidden>
+          <canvas id="prices-chart" aria-label="Historical adjusted close price chart" role="img"></canvas>
+        </div>
+      </section>
+
+      <section class="panel chart-panel chart-panel-primary" aria-labelledby="forecast-title">
+        <div class="panel-header panel-header-row">
+          <div>
+            <p class="section-index">03</p>
+            <h2 id="forecast-title" class="section-title">Simulated price range</h2>
+            <p class="panel-subtitle">Model-based fan chart showing p05/p25/p50/p75/p95 outcomes from the selected C++ simulation engine. The range starts from the last available price.</p>
+          </div>
+          <div class="meta-pill" id="forecast-meta">No forecast run yet</div>
+        </div>
+        <div id="forecast-status" class="status" role="status" aria-live="polite"></div>
+        <div class="chart-wrap chart-wrap-forecast" id="forecast-chart-wrap" hidden>
+          <canvas id="forecast-chart" aria-label="Forecast fan chart showing simulated price ranges" role="img"></canvas>
+        </div>
+        <div class="chart-footer">
+          <p class="chart-note" id="forecast-seed-note">
+            <span class="note-marker" aria-hidden="true"></span>
+            Fixed random seed (default 42): identical inputs produce the same simulated range.
+          </p>
+          <p class="chart-note chart-note-muted">
+            The median is a model output, not a target price.
+          </p>
+        </div>
+      </section>
+
+      <section class="grid-two" aria-label="Summary and assumptions">
+        <section class="panel" aria-labelledby="summary-title">
+          <div class="panel-header">
+            <p class="section-index">04</p>
+            <h2 id="summary-title" class="section-title">Summary and inputs</h2>
+            <p class="panel-subtitle">Plain-language interpretation of the selected simulation run.</p>
+          </div>
+          <div id="summary-text" class="summary-text">
+            Run a forecast to see a summary.
+          </div>
+          <dl class="details-list" id="summary-details">
+            <div class="details-row"><dt>Starting price (S0)</dt><dd id="detail-s0" class="value-mono">—</dd></div>
+            <div class="details-row"><dt>Annualized volatility (sigma)</dt><dd id="detail-sigma" class="value-mono">—</dd></div>
+            <div class="details-row"><dt>Annualized drift (mu)</dt><dd id="detail-mu" class="value-mono">—</dd></div>
+            <div class="details-row"><dt>Trading days simulated</dt><dd id="detail-days" class="value-mono">—</dd></div>
+            <div class="details-row"><dt>Simulations</dt><dd id="detail-sims" class="value-mono">—</dd></div>
+            <div class="details-row"><dt>Last available data date</dt><dd id="detail-last-date" class="value-mono">—</dd></div>
+          </dl>
+        </section>
+
+        <section class="panel" aria-labelledby="assumptions-title">
+          <div class="panel-header">
+            <p class="section-index">05</p>
+            <h2 id="assumptions-title" class="section-title">Model assumptions</h2>
+            <p class="panel-subtitle">Read before interpreting the range.</p>
+          </div>
+          <div class="warning-box" role="status" aria-live="polite">
+            <span class="warning-indicator" aria-hidden="true">!</span>
+            <span id="data-age-warning" class="warning-text">No forecast loaded yet. The forecast range starts from the last available stored price when you run it (not a live quote).</span>
+          </div>
+          <div class="assumptions-box">
+            <h3 class="panel-heading">Current run assumptions</h3>
+            <p id="assumptions-text" class="assumptions-text">
+              Run a forecast to load the API assumptions for this run.
+            </p>
+          </div>
+          <div class="assumptions-box assumptions-box-muted">
+            <h3 class="panel-heading">Interpretation notes</h3>
+            <ul class="note-list">
+              <li>Simulated ranges are statistical outputs, not guaranteed outcomes.</li>
+              <li>Historical observations and simulated outcomes are different kinds of information.</li>
+              <li>GBM is the default benchmark; GARCH(1,1) is optional and not presented as superior.</li>
+            </ul>
+          </div>
+        </section>
+      </section>
+
+      <section class="panel" aria-labelledby="backtest-title">
+        <div class="panel-header">
+          <div>
+            <p class="section-index">06</p>
+            <h2 id="backtest-title" class="section-title">Historical backtest and validation context</h2>
+            <p class="panel-subtitle">Past calibration check. Historical results are not a guarantee of future behavior.</p>
+          </div>
+        </div>
+
+        <div class="backtest-layout">
+          <div class="backtest-metrics" aria-label="Backtest metrics">
+            <div class="metric-card">
+              <p class="metric-label">90% interval coverage</p>
+              <p class="metric-value">90.21%</p>
+              <p class="metric-detail">1,741 / 1,930 origins inside p05–p95</p>
+            </div>
+            <div class="metric-card">
+              <p class="metric-label">50% interval coverage</p>
+              <p class="metric-value">51.45%</p>
+              <p class="metric-detail">Observed historical coverage</p>
+            </div>
+            <div class="metric-card">
+              <p class="metric-label">Median MAPE</p>
+              <p class="metric-value">4.7336%</p>
+              <p class="metric-detail">No-change MAPE: 4.7264%</p>
+            </div>
+            <div class="metric-card">
+              <p class="metric-label">Tails (90% band)</p>
+              <p class="metric-value metric-value-small">3.73% / 6.06%</p>
+              <p class="metric-detail">Below p05 / above p95</p>
+            </div>
+          </div>
+
+          <div class="backtest-copy">
+            <p class="backtest-text">
+              <strong>Source:</strong> <code>RESULTS.md</code> (GBM Engine Results, run date 2026-12-22). Walk-forward backtest on 10 NSE stocks, 20-trading-day horizon, 5-day step, 1,930 backtest origins, 10,000 simulations per origin, period 2021-12-01 to 2026-11-30. Drift 0.0, trailing 252-day adjusted-close volatility (no lookahead).
+            </p>
+            <ul class="backtest-list">
+              <li><strong>Calibration:</strong> 90% band coverage was 90.2073% and 50% band coverage was 51.4508%.</li>
+              <li><strong>Median accuracy:</strong> Median MAPE was 4.7336%, which did not outperform the no-change baseline MAPE of 4.7264%.</li>
+              <li><strong>2026 (reported separately):</strong> 83.4% (83.4146%, 410 origins; partial-year sample, not used for tuning). Source: <code>RESULTS.md</code>.</li>
+              <li><strong>GARCH comparison:</strong> GARCH(1,1) did not improve on GBM under the project’s pre-fixed evaluation criterion. Source: <code>GARCH_RESULTS.md</code> (run date 2026-12-22).</li>
+              <li><strong>Interpretation:</strong> The simulated range was reasonably calibrated on this historical test, but it remains a model range, not a prediction.</li>
+            </ul>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer class="footer">
+      <p>StockCast local research dashboard. Data and simulations are for analysis and learning only.</p>
+      <p class="footer-muted">Not investment advice. Forecasts start from the last available stored price.</p>
+    </footer>
+  </div>
+
+  <!-- Chart.js is vendored locally (exact version recorded in frontend/vendor/VERSION.txt). -->
+  <script src="/static/vendor/chart.umd.min.js"></script>
+  <script src="/static/js/api.js?v=2"></script>
+  <script src="/static/js/charts.js?v=2"></script>
+  <script src="/static/js/app.js?v=2"></script>
+</body>
+</html>

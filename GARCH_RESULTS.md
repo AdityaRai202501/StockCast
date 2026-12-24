@@ -465,6 +465,16 @@ improved on GBM under the pre-fixed criterion. Between the GARCH variants,
 variance targeting had the marginally lower pooled interval score while full
 QMLE had slightly better overall and 2026 coverage.
 
+**Update (2026-12-24):** The local FastAPI/dashboard can run GARCH(1,1) on
+demand as an optional simulation (`model=garch`, variance-target QMLE on the
+same 252-day window) alongside the default GBM, using the existing C++
+`garch_cli` engine. GBM remains the default benchmark and the dashboard labels
+GARCH as optional, not superior. Subsequent frontend work (Mineral Ivory redesign,
+hidden-by-default charts, historical-only ticker/interval animation) did not
+retune or rerun any engine or backtest; the 2026-12-22 adoption decision and all
+results in this file are unchanged. See `PROJECT_CONTEXT.md` and
+`docs/frontend-design.md` for the current application state.
+
 ---
 
 ## 5. Reproducibility

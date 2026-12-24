@@ -1,0 +1,16 @@
+Chart.js (vendored for StockCast dashboard)
+Version: 4.6.3
+Release date (npm): 2026-12-06T18:12:23.116Z
+Source package: chart.js@4.6.3 (npm registry)
+Tarball: https://registry.npmjs.org/chart.js/-/chart.js-4.6.3.tgz
+npm dist.shasum (sha1, tarball): 50bcd26b173fc31dda6221ca6629af58c4e29e4a
+npm dist.integrity (sha512, tarball): sha512-KbF9XJ3USE/eqhh5yNJh5fNIu/yDtVabYaNk2SueG86wpmN4XPAp+EAiOsTMQWdvnhUEDfvqd3RJuM37cWEKXg==
+Tarball sha256 (downloaded): 669713ee97fa3712f2d7442a69e2c5f63216bbd246e45ad7009c71f0364e6db9
+
+Vendored files (local sha256):
+  chart.umd.min.js:     aa7281a46b2bee72d57d87f710ff7d4e085b6c44681b0eb79556dd2513c96ea8
+  chart.umd.min.js.map: 25a50f612dea63c73481a30eeda2c98c3f80eeafd4c31a8a0c99b2dc0679ac7a
+
+Notes:
+- Downloaded from npm registry package dist (not a CDN runtime dependency).
+- Served locally by FastAPI from frontend/vendor/.
