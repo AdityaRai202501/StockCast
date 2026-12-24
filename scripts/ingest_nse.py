@@ -40,7 +40,7 @@ def exclusive_end_date(end_date_inclusive: str) -> str:
     return (end + timedelta(days=1)).isoformat()
 
 
-def main() -> None:
+def main() -> int:
     args = parse_args()
     config_path = Path(args.config)
     config = json.loads(config_path.read_text())
@@ -96,7 +96,8 @@ def main() -> None:
             indent=2,
         )
     )
+    return 1 if any(not r["ok"] for r in results) else 0
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())

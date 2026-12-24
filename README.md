@@ -69,7 +69,7 @@ docker compose exec -T db psql -U postgres -d stocks < db/schema.sql
 .venv/bin/python -m pytest -q
 ```
 
-What to expect: step 5 fetches from Yahoo Finance via `yfinance` (internet required) and caches CSVs in `data/`; running both configs yields 10 stocks × 1,235 trading days = 12,350 rows covering `2021-12-01` to `2026-11-30`. Re-running ingest updates in place (`ON CONFLICT DO UPDATE`) without duplicates. Pytest reports 12 passed, 1 warning (upstream Starlette deprecation); `test_live_db_symbols_and_prices_smoke` skips if the database is unreachable or empty.
+What to expect: step 5 fetches from Yahoo Finance via `yfinance` (internet required) and caches CSVs in `data/`; running both configs yields 10 stocks × 1,235 trading days = 12,350 rows covering `2021-12-01` to `2026-11-30`. Re-running ingest updates in place (`ON CONFLICT DO UPDATE`) without duplicates. Pytest reports 14 passed, 1 warning (upstream Starlette deprecation); `test_live_db_symbols_and_prices_smoke` skips if the database is unreachable or empty.
 
 Optional verification and backtest reproducers: `.venv/bin/python scripts/verify_gbm.py`, `scripts/verify_garch.py`, `scripts/backtest_gbm.py`, `scripts/backtest_garch.py`.
 

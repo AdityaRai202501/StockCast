@@ -6,6 +6,8 @@ be replaced later with a paid/licensed source without changing callers.
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import numpy as np
 import pandas as pd
 
@@ -80,6 +82,7 @@ def fetch_history(
     sigma = log_returns.std()
     s0 = float(df["Close"].iloc[-1])
 
+    Path(prices_file).parent.mkdir(parents=True, exist_ok=True)
     df.to_csv(prices_file, header=True)
 
     return {
