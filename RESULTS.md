@@ -326,3 +326,84 @@ Notes:
 - A Kupiec pass means no evidence against the model at the 5% level, not proof
   the model is right. The pooled p-value assumes independence, but stocks are
   correlated, so read it with caution.
+
+---
+
+## 5. VaR and CVaR (95%) verification and backtest (added 2026-12-24)
+
+This section records the additive 95% Value-at-Risk (VaR) and Conditional
+Value-at-Risk (CVaR) outputs. The engine RNG, simulation paths, existing
+summary fields and the walk-forward origins/seeds were not changed; the
+existing metrics in Sections 1–4 reproduced exactly. VaR/CVaR are model
+estimates, not a maximum possible loss or investment advice.
+
+Definitions (positive values indicate an estimated loss relative to `S0`):
+
+- **95% VaR:** `S0 - p05`, where `p05` is the simulated 5th percentile of
+  terminal prices.
+- **95% CVaR:** `S0 - mean(worst 5% of simulated terminal prices)`, using
+  `k = max(1, round(0.05 * sims))` lowest sorted terminal prices (500 of
+  10,000 in this backtest). By construction `CVaR >= VaR`.
+
+### Verification additions
+
+`scripts/verify_gbm.py` now runs **15 checks; all pass** (the 10 existing
+formula/determinism/path checks plus 5 VaR/CVaR checks). On the main
+closed-form case (`S0=100`, `mu=0.08`, `sigma=0.25`, 252 days, 200,000 sims,
+seed `12345`):
+
+| Check | Actual | Expected | Abs error | Tolerance | Result |
+|---|---:|---:|---:|---:|---|
+| `var_95` (`S0 - p05`) | 30.39675543 | 30.39675543 | 0.00000000 | 1e-06 | Pass |
+| `var_95_pct_of_s0` | 30.39675543% | 30.39675543% | 0.00000000 | 1e-06 | Pass |
+| `cvar_95_pct_of_s0` | 37.05001198% | 37.05001198% | 0.00000000 | 1e-06 | Pass |
+| `cvar_95_tail_average_closed_form` | 62.94998802 | 62.94510049 | 0.00488753 | 0.75 | Pass |
+| `cvar_ge_var` (CVaR 37.05001198 >= VaR 30.39675543) | `true` | `true` | — | — | Pass |
+
+The closed-form expected tail average is
+`S0 * exp(mu*T) * N(-1.6449 - sigma*sqrt(T)) / 0.05`; the simulated tail
+average matches within simulation noise. Existing same-seed outputs (`mean`,
+`median`, `p05`, `p95`, `profit_probability`) reproduce their previous
+values.
+
+### VaR breach backtest
+
+A VaR breach is `(S0 - actual) > var_95`, equivalent to the existing
+`actual < p05` lower-tail condition.
+
+| Metric | Value |
+|---|---:|
+| Origins | 1,930 |
+| VaR breaches (actual < p05) | 72 (3.7306%) |
+| Pooled Kupiec lower-tail windows (non-overlapping) | 490 |
+| Pooled Kupiec failures / observed rate | 18 / 3.6735% (expected 5%) |
+| Pooled Kupiec LR statistic | 1.991494 |
+| Pooled Kupiec p-value (5% level) | 0.158185 (Pass) |
+
+Per-stock VaR breaches and descriptive CVaR comparison on breach days:
+
+| Stock | VaR breaches | Kupiec 49-window lower tail | Mean realised loss on breach days (% S0) | Mean predicted CVaR on breach days (% S0) |
+|---|---:|---|---:|---:|
+| RELIANCE.NS | 4 (2.0725%) | 2/49, LR 0.092573, p 0.760931, Pass | 11.3533% | 10.9380% |
+| TCS.NS | 11 (5.6995%) | 2/49, LR 0.092573, p 0.760931, Pass | 12.7988% | 11.2993% |
+| INFY.NS | 13 (6.7358%) | 3/49, LR 0.121670, p 0.727231, Pass | 14.6777% | 13.5064% |
+| ITC.NS | 11 (5.6995%) | 3/49, LR 0.121670, p 0.727231, Pass | 12.5399% | 9.5494% |
+| TATASTEEL.NS | 1 (0.5181%) | 0/49, LR 5.026743, p 0.024959, Fail (zero failures) | 12.5097% | 15.1742% |
+| HDFCBANK.NS | 13 (6.7358%) | 4/49, LR 0.873844, p 0.349893, Pass | 11.8199% | 9.5468% |
+| ICICIBANK.NS | 4 (2.0725%) | 1/49, LR 1.152529, p 0.283020, Pass | 9.8299% | 9.5498% |
+| MARUTI.NS | 10 (5.1813%) | 2/49, LR 0.092573, p 0.760931, Pass | 12.8940% | 11.7212% |
+| SUNPHARMA.NS | 2 (1.0363%) | 1/49, LR 1.152529, p 0.283020, Pass | 9.1634% | 10.4834% |
+| BHARTIARTL.NS | 3 (1.5544%) | 0/49, LR 5.026743, p 0.024959, Fail (zero failures) | 9.6535% | 10.8486% |
+
+Descriptive CVaR comparison, pooled over the 72 VaR breach days:
+
+| Metric | Value |
+|---|---:|
+| Breach days (descriptive only; no pass/fail test) | 72 |
+| Mean realised loss `S0 - actual` on breach days | INR 413.9297 (12.4537% of S0) |
+| Mean predicted `cvar_95` on those breach days | INR 373.8478 (11.0677% of S0) |
+
+Price-unit averages are in INR for this NSE-only universe. The CVaR
+comparison is descriptive and conditional on VaR breach days; it is not a
+maximum possible loss and does not change the fixed evaluation criterion or
+the GBM benchmark decision.

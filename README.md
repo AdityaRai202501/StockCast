@@ -4,7 +4,7 @@ Local quantitative research dashboard for historical adjusted-close prices and m
 
 ![StockCast Mineral Ivory dashboard](docs/images/dashboard.png)
 
-## Key results (from `RESULTS.md` and `GARCH_RESULTS.md`, run 2026-12-22)
+## Key results (from `RESULTS.md` and `GARCH_RESULTS.md`; original run 2026-12-22, VaR/CVaR added 2026-12-24)
 
 10 NSE stocks, `adj_close`, 1,930 walk-forward origins (2021-12-01 to 2026-11-30), 20-trading-day horizon, 5-day origin step, 10,000 simulations per origin, zero drift, trailing 252-day window (no lookahead):
 
@@ -20,6 +20,14 @@ Weak results and caveats shown explicitly:
 - **GARCH was not adopted:** under the fixed criterion (interval score lower than GBM's 26.6235% *and* 90% coverage within 2 points of 90%), both estimators failed on interval score (+0.0772 and +0.0180 percentage points of S0). It remains optional reference/API work only.
 - **2026 was weaker:** partial-year 90% coverage is 83.4146% (GBM), 83.4146% (full), 82.1951% (VT); reported separately and not used for tuning.
 - Kupiec POF details (including GBM's two zero-breach lower-tail failures) and boundary-fit diagnostics are in `RESULTS.md` and `GARCH_RESULTS.md`.
+
+### Tail-risk estimates (95%, added 2026-12-24)
+
+Both C++ engines now output 95% VaR (`S0 - p05`) and 95% CVaR (`S0 - mean of the worst 5% of simulated terminal prices`); `/forecast` and the dashboard show them as model estimates (positive = estimated loss relative to `S0`; not a maximum possible loss). On the same origins, seeds and inputs:
+
+- **VaR breaches (actual < simulated p05, nominal 5%):** GBM 72/1,930 = 3.7306% (pooled non-overlapping Kupiec 18/490, p 0.158185); GARCH full QMLE 83/1,930 = 4.3005% (23/490, p 0.753518); GARCH variance-target QMLE 85/1,930 = 4.4041% (23/490, p 0.753518).
+- **Descriptive CVaR on VaR breach days (no pass/fail test):** mean realised loss vs mean predicted CVaR was 12.4537% vs 11.0677% of S0 for GBM, 11.9267% vs 10.8822% for GARCH full, and 12.0531% vs 11.1881% for GARCH variance-target.
+- **Verification:** GBM suite 15/15 checks (adds closed-form CVaR), GARCH suite 42/42 checks (adds constant-variance match/closed form and `CVaR >= VaR`); existing same-seed outputs are unchanged. Full appended sections: `RESULTS.md` Section 5 and `GARCH_RESULTS.md` Section 6.
 
 ## Architecture
 
@@ -69,14 +77,14 @@ docker compose exec -T db psql -U postgres -d stocks < db/schema.sql
 .venv/bin/python -m pytest -q
 ```
 
-What to expect: step 5 fetches from Yahoo Finance via `yfinance` (internet required) and caches CSVs in `data/`; running both configs yields 10 stocks × 1,235 trading days = 12,350 rows covering `2021-12-01` to `2026-11-30`. Re-running ingest updates in place (`ON CONFLICT DO UPDATE`) without duplicates. Pytest reports 14 passed, 1 warning (upstream Starlette deprecation); `test_live_db_symbols_and_prices_smoke` skips if the database is unreachable or empty.
+What to expect: step 5 fetches from Yahoo Finance via `yfinance` (internet required) and caches CSVs in `data/`; running both configs yields 10 stocks × 1,235 trading days = 12,350 rows covering `2021-12-01` to `2026-11-30`. Re-running ingest updates in place (`ON CONFLICT DO UPDATE`) without duplicates. Pytest has 17 tests: with the local database available, 17 passed, 1 warning (upstream Starlette deprecation); the live-DB smoke test skips if the database is unreachable or empty.
 
 Optional verification and backtest reproducers: `.venv/bin/python scripts/verify_gbm.py`, `scripts/verify_garch.py`, `scripts/backtest_gbm.py`, `scripts/backtest_garch.py`.
 
 ## Data, limitations and disclaimer
 
 - **Source:** Yahoo Finance daily Close and Adj Close via `yfinance` (`backend/data/sources/yfinance_source.py`), 10 NSE equities (RELIANCE.NS, TCS.NS, INFY.NS, ITC.NS, TATASTEEL.NS, HDFCBANK.NS, ICICIBANK.NS, MARUTI.NS, SUNPHARMA.NS, BHARTIARTL.NS), `2021-12-01` to `2026-11-30`. Both raw close and adjusted close are stored; `adj_close` is used for returns and charts. The schema supports IN/USD, but no US data has been ingested and there is no market selector yet.
-- **Limitations:** outputs are simulated distributions from historical volatility (GBM) or Gaussian QMLE GARCH(1,1), starting from the last available stored price — not live quotes. Backtests use zero drift, Gaussian innovations, a single 10-stock correlated universe, and a partial 2026 sample; the median does not beat the no-change baseline; GARCH did not improve on GBM. VaR, CVaR and beta are not implemented yet. A simulated range is not a bound or a maximum loss.
+- **Limitations:** outputs are simulated distributions from historical volatility (GBM) or Gaussian QMLE GARCH(1,1), starting from the last available stored price — not live quotes. Backtests use zero drift, Gaussian innovations, a single 10-stock correlated universe, and a partial 2026 sample; the median does not beat the no-change baseline; GARCH did not improve on GBM. 95% VaR and 95% CVaR are model estimates over the selected horizon (positive = estimated loss), not maximum losses; CVaR backtest comparisons on breach days are descriptive only. Beta is not implemented yet. A simulated range is not a bound or a maximum loss.
 - Statistical simulation tool, not investment advice.
 
 ## Docs

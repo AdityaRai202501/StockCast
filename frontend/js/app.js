@@ -27,6 +27,7 @@
   var pricesChartWrap = document.getElementById("prices-chart-wrap");
   var forecastChartWrap = document.getElementById("forecast-chart-wrap");
   var summaryText = document.getElementById("summary-text");
+  var garchNearGbmNote = document.getElementById("garch-near-gbm-note");
   var assumptionsText = document.getElementById("assumptions-text");
   var dataAgeWarning = document.getElementById("data-age-warning");
 
@@ -36,6 +37,8 @@
   var detailDays = document.getElementById("detail-days");
   var detailSims = document.getElementById("detail-sims");
   var detailLastDate = document.getElementById("detail-last-date");
+  var detailVar95 = document.getElementById("detail-var-95");
+  var detailCvar95 = document.getElementById("detail-cvar-95");
 
   // Charts
   var priceChart = chartsLib.createPriceChart(document.getElementById("prices-chart"));
@@ -88,6 +91,16 @@
     return (value * 100).toFixed(digits) + "%";
   }
 
+  // Engine tail-risk fields: amount in API currency and percent of S0.
+  function formatTailRisk(amount, pctOfS0, currency) {
+    if (typeof amount !== "number" || !isFinite(amount) ||
+        typeof pctOfS0 !== "number" || !isFinite(pctOfS0)) {
+      return "-";
+    }
+    var prefix = currency ? String(currency) + " " : "";
+    return prefix + formatNumber(amount, 2) + " (" + formatNumber(pctOfS0, 2) + "% of S0)";
+  }
+
   function toIsoDate(dateObj) {
     var year = dateObj.getUTCFullYear();
     var month = String(dateObj.getUTCMonth() + 1).padStart(2, "0");
@@ -129,12 +142,16 @@
     hideChart(forecastChartWrap);
     setText(forecastMeta, "No forecast run yet");
     setText(summaryText, message || "Run a forecast to see a summary.");
+    setText(garchNearGbmNote, "");
+    garchNearGbmNote.hidden = true;
     setText(detailS0, "-");
     setText(detailSigma, "-");
     setText(detailMu, "-");
     setText(detailDays, "-");
     setText(detailSims, "-");
     setText(detailLastDate, "-");
+    setText(detailVar95, "-");
+    setText(detailCvar95, "-");
     setText(assumptionsText, "Run a forecast to load the API assumptions for this run.");
     setText(dataAgeWarning, "No forecast loaded yet. The forecast range starts from the last available stored price when you run it (not a live quote).");
   }
@@ -391,12 +408,20 @@
       ". The range starts from the last available stored price (" + formatNumber(s0, 2) + " on " + String(lastDate) + "), not a live quote."
     );
 
+    var nearGbmNote = typeof assumptions.garch_near_gbm_note === "string"
+      ? assumptions.garch_near_gbm_note
+      : "";
+    setText(garchNearGbmNote, nearGbmNote);
+    garchNearGbmNote.hidden = nearGbmNote === "";
+
     setText(detailS0, formatNumber(s0, 2));
     setText(detailSigma, formatPercent(inputs.sigma_annual, 2) + " (" + formatNumber(inputs.sigma_annual, 6) + " annualized)");
     setText(detailMu, formatPercent(inputs.mu_annual, 2) + " (" + formatNumber(inputs.mu_annual, 6) + " annualized)");
     setText(detailDays, String(days));
     setText(detailSims, formatNumber(inputs.sims, 0));
     setText(detailLastDate, String(lastDate));
+    setText(detailVar95, formatTailRisk(summary.var_95, summary.var_95_pct_of_s0, currency));
+    setText(detailCvar95, formatTailRisk(summary.cvar_95, summary.cvar_95_pct_of_s0, currency));
 
     setText(
       assumptionsText,

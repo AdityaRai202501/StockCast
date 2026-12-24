@@ -42,11 +42,19 @@ from backend.api.forecast import (
 )
 
 
+TAIL_RISK_ASSUMPTIONS_NOTE = (
+    "95% VaR is S0 minus the simulated 5th percentile; 95% CVaR is S0 minus the "
+    "average of the worst 5% of simulated terminal prices. Positive values are "
+    "estimated losses relative to S0 over the selected horizon; these are model "
+    "estimates, not a maximum possible loss."
+)
+
 GBM_ASSUMPTIONS_NOTE = (
     "Simulated range from a GBM model using trailing 252-day adjusted-close "
     "log-return volatility (annualized, sample stdev, ddof=1). The range starts "
     "from the last available adjusted-close price. Drift is an explicit annualized "
-    "input (default 0). This is a statistical range, not a prediction or investment advice."
+    "input (default 0). This is a statistical range, not a prediction or investment advice. "
+    + TAIL_RISK_ASSUMPTIONS_NOTE
 )
 
 GARCH_ASSUMPTIONS_NOTE = (
@@ -54,7 +62,16 @@ GARCH_ASSUMPTIONS_NOTE = (
     "Parameters are estimated by variance-target Gaussian QMLE on trailing 252-day "
     "adjusted-close log returns (same window as GBM). The range starts from the last "
     "available adjusted-close price. Drift is an explicit annualized input (default 0). "
-    "This is a statistical range, not a prediction or investment advice."
+    "This is a statistical range, not a prediction or investment advice. "
+    + TAIL_RISK_ASSUMPTIONS_NOTE
+)
+
+GARCH_NEAR_GBM_PERSISTENCE_THRESHOLD = 0.01
+
+GARCH_NEAR_GBM_NOTE = (
+    f"GARCH persistence (alpha + beta) is below "
+    f"{GARCH_NEAR_GBM_PERSISTENCE_THRESHOLD:g}, so the result is nearly the same "
+    "as GBM for this window."
 )
 
 
@@ -142,12 +159,17 @@ class ForecastSummary(BaseModel):
     best: float | None = None
     expected_gain: float | None = None
     profit_probability: float | None = None
+    var_95: float
+    cvar_95: float
+    var_95_pct_of_s0: float
+    cvar_95_pct_of_s0: float
 
 
 class ForecastAssumptions(BaseModel):
     model_config = ConfigDict(extra="allow")
 
     note: str
+    garch_near_gbm_note: str | None = None
     trading_days_per_year: float = TRADING_DAYS_PER_YEAR
     dt: float = 1.0 / TRADING_DAYS_PER_YEAR
     price_field: str = "adj_close"
@@ -335,8 +357,15 @@ def forecast(
                 timeout_seconds=ENGINE_TIMEOUT_SECONDS,
             )
             assumptions_note = GARCH_ASSUMPTIONS_NOTE
+            garch_persistence = float(garch["alpha"]) + float(garch["beta"])
+            near_gbm_note = (
+                GARCH_NEAR_GBM_NOTE
+                if garch_persistence < GARCH_NEAR_GBM_PERSISTENCE_THRESHOLD
+                else None
+            )
             assumptions = ForecastAssumptions(
                 note=assumptions_note,
+                garch_near_gbm_note=near_gbm_note,
                 volatility="GARCH(1,1) conditional variance from variance-target Gaussian QMLE on trailing 252 daily log adj_close returns",
                 drift="annualized drift input mu (default 0.0); GARCH mean uses mu*dt - 0.5*h_t",
             )

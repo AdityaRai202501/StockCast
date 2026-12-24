@@ -494,3 +494,105 @@ Defaults: 10 stocks, `2021-12-01` to `2026-11-30`, 20-day horizon, 5-day
 origin step, 252-day estimation window, 10,000 simulations, zero drift, 8
 workers. The backtest took about 6 minutes 13 seconds on this machine.
 
+---
+
+## 6. VaR and CVaR (95%) verification and backtest (added 2026-12-24)
+
+This section records the additive 95% VaR and CVaR outputs for the GARCH(1,1)
+engine. The RNG, simulation paths, existing summary fields and the
+walk-forward origins/seeds were not changed, and Sections 1–5 are preserved as
+the original 2026-12-22 record. This appended run used the available
+TimescaleDB price source (the earlier Section 3 run used local CSV fallback);
+the fixed success criterion and 2026-12-22 adoption decision are unchanged.
+GBM remains the default benchmark; GARCH(1,1) remains optional and not
+adopted. VaR/CVaR are model estimates, not a maximum possible loss or
+investment advice.
+
+Definitions (positive values indicate an estimated loss relative to `S0`):
+
+- **95% VaR:** `S0 - p05`, where `p05` is the simulated 5th percentile of
+  terminal prices.
+- **95% CVaR:** `S0 - mean(worst 5% of simulated terminal prices)`, using
+  `k = max(1, round(0.05 * sims))` lowest sorted terminal prices (500 of
+  10,000 in this backtest). By construction `CVaR >= VaR`.
+
+### Verification additions
+
+`scripts/verify_garch.py` now runs **42 checks; all pass** (the 34 existing
+checks plus 8 VaR/CVaR checks). On the constant-variance reduction case
+(`S0=100`, `mu=0.08`, `sigma=0.25`, `omega=h`, `alpha=beta=0`, `v0=h`, 252
+days, 200,000 sims, seed `12345`):
+
+| Check | Actual | Expected | Abs error | Tolerance | Result |
+|---|---:|---:|---:|---:|---|
+| `constant_variance_var_95` | 30.39675543 | 30.40402193 | 0.00726650 | 0.1 | Pass |
+| `constant_variance_cvar_95_tail_average_closed_form` | 62.94998802 | 62.94510049 | 0.00488753 | 0.75 | Pass |
+| `constant_variance_var_95_matches_gbm` | 30.39675543 | 30.39675543 | 0.00000000 | 1e-06 | Pass |
+| `constant_variance_cvar_95_matches_gbm` | 37.05001198 | 37.05001198 | 0.00000000 | 1e-06 | Pass |
+| `constant_variance_var_pct_of_s0` | 30.39675543% | 30.39675543% | 0.00000000 | 1e-06 | Pass |
+| `constant_variance_cvar_pct_of_s0` | 37.05001198% | 37.05001198% | 0.00000000 | 1e-06 | Pass |
+| `constant_variance_cvar_ge_var` (CVaR 37.05001198 >= VaR 30.39675543) | `true` | `true` | — | — | Pass |
+| `garch_stochastic_cvar_ge_var` (CVaR 16.63951871 >= VaR) | `true` | `true` | — | — | Pass |
+
+The closed-form expected tail average is
+`S0 * exp(mu*T) * N(-1.6449 - sigma*sqrt(T)) / 0.05`. With
+`alpha = beta = 0`, the GARCH engine reproduces GBM's VaR, CVaR and
+percentage fields for the same seed and inputs, and `CVaR >= VaR` also holds
+on a stochastic-variance case. Existing same-seed outputs (`mean`, `median`,
+`p05`, `p95`, `profit_probability`) are unchanged.
+
+### VaR breach backtest
+
+A VaR breach is `(S0 - actual) > var_95`, equivalent to the existing
+`actual < p05` lower-tail condition.
+
+| Metric | GARCH full QMLE | GARCH variance-target QMLE |
+|---|---:|---:|
+| Origins | 1,930 | 1,930 |
+| VaR breaches (actual < p05) | 83 (4.3005%) | 85 (4.4041%) |
+| Pooled Kupiec lower-tail windows (non-overlapping) | 490 | 490 |
+| Pooled Kupiec failures / observed rate | 23 / 4.6939% (expected 5%) | 23 / 4.6939% |
+| Pooled Kupiec LR statistic | 0.098599 | 0.098599 |
+| Pooled Kupiec p-value (5% level) | 0.753518 (Pass) | 0.753518 (Pass) |
+| Breach days for CVaR (descriptive only) | 83 | 85 |
+| Mean realised loss on breach days | INR 402.3400 (11.9267% of S0) | INR 400.1768 (12.0531% of S0) |
+| Mean predicted CVaR on breach days | INR 373.4954 (10.8822% of S0) | INR 374.6600 (11.1881% of S0) |
+
+All 20 per-stock non-overlapping lower-tail Kupiec tests (10 stocks x 2
+estimators, 49 windows each) pass at the 5% level.
+
+### Per-stock result: full QMLE
+
+| Stock | VaR breaches | Kupiec 49-window lower tail | Mean realised loss on breach days (% S0) | Mean predicted CVaR on breach days (% S0) |
+|---|---:|---|---:|---:|
+| RELIANCE.NS | 8 (4.1451%) | 3/49, LR 0.121670, p 0.727231, Pass | 10.0408% | 10.7811% |
+| TCS.NS | 11 (5.6995%) | 3/49, LR 0.121670, p 0.727231, Pass | 12.7108% | 11.3583% |
+| INFY.NS | 14 (7.2539%) | 3/49, LR 0.121670, p 0.727231, Pass | 14.1067% | 12.2559% |
+| ITC.NS | 10 (5.1813%) | 2/49, LR 0.092573, p 0.760931, Pass | 12.7841% | 9.8726% |
+| TATASTEEL.NS | 2 (1.0363%) | 1/49, LR 1.152529, p 0.283020, Pass | 12.8275% | 15.3469% |
+| HDFCBANK.NS | 13 (6.7358%) | 4/49, LR 0.873844, p 0.349893, Pass | 11.5080% | 9.1366% |
+| ICICIBANK.NS | 4 (2.0725%) | 2/49, LR 0.092573, p 0.760931, Pass | 9.7158% | 9.5373% |
+| MARUTI.NS | 12 (6.2176%) | 3/49, LR 0.121670, p 0.727231, Pass | 12.4414% | 11.7450% |
+| SUNPHARMA.NS | 5 (2.5907%) | 1/49, LR 1.152529, p 0.283020, Pass | 8.4108% | 9.9552% |
+| BHARTIARTL.NS | 4 (2.0725%) | 1/49, LR 1.152529, p 0.283020, Pass | 9.7411% | 10.8466% |
+
+### Per-stock result: variance-target QMLE
+
+| Stock | VaR breaches | Kupiec 49-window lower tail | Mean realised loss on breach days (% S0) | Mean predicted CVaR on breach days (% S0) |
+|---|---:|---|---:|---:|
+| RELIANCE.NS | 6 (3.1088%) | 2/49, LR 0.092573, p 0.760931, Pass | 10.5602% | 10.8440% |
+| TCS.NS | 12 (6.2176%) | 2/49, LR 0.092573, p 0.760931, Pass | 12.5267% | 11.6094% |
+| INFY.NS | 17 (8.8083%) | 4/49, LR 0.873844, p 0.349893, Pass | 13.8276% | 13.2584% |
+| ITC.NS | 11 (5.6995%) | 3/49, LR 0.121670, p 0.727231, Pass | 12.5399% | 9.7518% |
+| TATASTEEL.NS | 2 (1.0363%) | 1/49, LR 1.152529, p 0.283020, Pass | 12.8275% | 15.5028% |
+| HDFCBANK.NS | 13 (6.7358%) | 4/49, LR 0.873844, p 0.349893, Pass | 11.5080% | 9.1242% |
+| ICICIBANK.NS | 4 (2.0725%) | 2/49, LR 0.092573, p 0.760931, Pass | 9.7158% | 9.4804% |
+| MARUTI.NS | 12 (6.2176%) | 3/49, LR 0.121670, p 0.727231, Pass | 12.4414% | 11.7099% |
+| SUNPHARMA.NS | 4 (2.0725%) | 1/49, LR 1.152529, p 0.283020, Pass | 8.8598% | 10.4913% |
+| BHARTIARTL.NS | 4 (2.0725%) | 1/49, LR 1.152529, p 0.283020, Pass | 9.7411% | 10.9808% |
+
+Price-unit averages are in INR for this NSE-only universe. The CVaR
+comparison is descriptive and conditional on VaR breach days; it is not a
+maximum possible loss and does not change the fixed evaluation criterion,
+the 2026-12-22 adoption decision, or the GBM default.
+

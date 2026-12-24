@@ -10,7 +10,7 @@ StockCast is a **statistical simulation tool, not investment advice**. The dashb
 
 - pick a stock ticker,
 - view adjusted-close price history over a chosen interval,
-- run a simulation (GBM default, optional GARCH(1,1)) to see a **range of possible prices** over the next N trading days, with assumptions and historical backtest context.
+- run a simulation (GBM default, optional GARCH(1,1)) to see a **range of possible prices** over the next N trading days, with assumptions, 95% VaR/CVaR model estimates and historical backtest context.
 
 The UI must communicate uncertainty and assumptions clearly. It must **never** use buy/sell/target wording and must **not** use red/green "good/bad" colouring.
 
@@ -81,7 +81,7 @@ Top to bottom:
 2. **01 Configuration** — ticker dropdown, historical interval buttons (`1M/6M/1Y/5Y`, `1Y` default active), simulation model selector (`GBM (default benchmark)`, `GARCH(1,1) — variance-target QMLE (optional)`), forecast horizon input (`1–60`, default `20`), "Run forecast" button, global status line.
 3. **02 Historical adjusted close** — adjusted close line chart for selected ticker/interval; metadata pill and status line.
 4. **03 Simulated price range** — forecast fan chart (`p05/p25/p50/p75/p95`), metadata pill, status line, fixed-seed note, neutral "median is a model output, not a target price" note.
-5. **04 Summary and inputs + 05 Model assumptions** — plain-language summary, `S0`/sigma/mu/days/sims/last-data-date list, data-age warning, API assumptions text, interpretation notes.
+5. **04 Summary and inputs + 05 Model assumptions** — plain-language summary, `S0`/sigma/mu/days/sims/last-data-date list, 95% VaR/CVaR model-estimate rows, data-age warning, API assumptions text, interpretation notes.
 6. **06 Historical backtest and validation context** — static metric cards and source-labeled text from `RESULTS.md` and `GARCH_RESULTS.md`.
 
 Dedicated market/exchange selector and full masthead navigation are **not implemented** (future enhancements). The ticker dropdown shows market/currency in each option label.
@@ -128,8 +128,18 @@ Approved user requirement: *"initially there must be no chart but the animation 
 - Show last available data date and data age (`last_data_date`, `data_age_days`) after forecast runs.
 - Show fixed-seed note (default seed 42): identical inputs produce the same simulated range.
 - Show backtest context as historical calibration, not a guarantee.
+- Show 95% VaR and 95% CVaR from `/forecast/{ticker}` labelled as model estimates, formatted as `<currency> <amount> (<pct>% of S0)`. Positive values indicate estimated loss relative to `S0`; these are not a maximum possible loss.
 - No buy/sell calls, no target prices, no "good/bad" red-green semantics.
 - GBM is the default benchmark; GARCH(1,1) is optional and never presented as superior.
+
+## Tail-risk display (implemented 2026-12-24)
+
+- **Source fields:** `summary.var_95`, `summary.cvar_95`, `summary.var_95_pct_of_s0`, `summary.cvar_95_pct_of_s0` and `currency` from `/forecast/{ticker}` (same fields for GBM and GARCH).
+- **Location:** Summary and inputs panel, below the starting-price/input rows, in a neutral "Tail-risk estimates (95% of S0)" block.
+- **Format:** `95% VaR (model estimate)` and `95% CVaR (model estimate, average of worst 5%)`; values rendered with IBM Plex Mono/tabular numerals and `textContent` only.
+- **State:** reset to a dash when the forecast view is cleared on ticker/model change, error or initial load.
+- **Wording:** "Positive values indicate estimated loss relative to the last available price. These are model estimates, not a maximum possible loss." No red/green profit-loss colouring.
+- **Near-GBM note:** when a GARCH run has `alpha + beta < 0.01`, `assumptions.garch_near_gbm_note` is shown in the Summary panel (`#garch-near-gbm-note`, `textContent` only): "GARCH persistence (alpha + beta) is below 0.01, so the result is nearly the same as GBM for this window." Hidden by default, for GBM, and for fits at or above the threshold; cleared when the forecast view resets.
 
 ## Backtest context shown in UI
 
@@ -151,7 +161,7 @@ Static text (source/date labeled in UI):
 - **503:** database or service unavailable.
 - **Network failure:** network/request failure message.
 - **Empty/no data:** no symbols / no price data / no forecast run yet.
-- **Stale request protection:** `AbortController` + request IDs; old price/forecast responses are ignored after ticker/interval/model changes.
+- **Stale request protection:** `AbortController` + request IDs; old price/forecast responses are ignored after ticker/interval/model changes; stale API values are never rendered.
 - **Error/empty chart state:** affected chart wrapper is hidden and factual status text is shown; other panels keep their useful context.
 
 ## Implementation notes (frontend)
@@ -160,7 +170,7 @@ Static text (source/date labeled in UI):
 - Chart.js 4.6.3 vendored locally in `frontend/vendor/` (`VERSION.txt` records version and checksums).
 - Newsreader, IBM Plex Sans and IBM Plex Mono self-hosted in `frontend/vendor/fonts/` (`FONTS_VERSION.txt` + OFL licences).
 - API values are rendered using `textContent` (no `innerHTML`/`outerHTML` sinks).
-- Served by FastAPI from `frontend/` only (`/` and `/static`); project root, `.env` and docs are not exposed. Static JS/CSS links use `?v=2` cache-busting.
+- Served by FastAPI from `frontend/` only (`/` and `/static`); project root, `.env` and docs are not exposed. Static JS/CSS links use `?v=4` cache-busting.
 - Forecast model is user-selectable (`gbm` default, `garch` optional) and passed as `model` to `/forecast`.
 
 ## Files

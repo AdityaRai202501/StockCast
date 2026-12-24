@@ -13,7 +13,7 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from build_engine import build_garch_engine  # noqa: E402
+from build_engine import build_engine, build_garch_engine  # noqa: E402
 from garch_estimation import DT, fit_garch  # noqa: E402
 
 
@@ -49,8 +49,35 @@ def run_engine(
     return json.loads(result.stdout)
 
 
+def run_gbm_engine(
+    binary: Path,
+    *,
+    s0: float,
+    mu: float,
+    sigma: float,
+    days: int,
+    sims: int,
+    seed: int,
+    final_only: bool = True,
+) -> dict:
+    cmd = [
+        str(binary),
+        "--s0", format(s0, ".15g"),
+        "--mu", format(mu, ".15g"),
+        "--sigma", format(sigma, ".15g"),
+        "--days", str(days),
+        "--sims", str(sims),
+        "--seed", str(seed),
+    ]
+    if final_only:
+        cmd.append("--final-only")
+    result = subprocess.run(cmd, capture_output=True, text=True, check=True)
+    return json.loads(result.stdout)
+
+
 def main() -> int:
     binary = build_garch_engine()
+    gbm_binary = build_engine()
     nd = NormalDist()
     checks = []
 
@@ -114,6 +141,56 @@ def main() -> int:
         expected_prob,
         0.6,
     )
+
+    # Constant-variance VaR/CVaR must match GBM closed form and the GBM engine.
+    expected_tail_mean = s0 * math.exp(mu * t) * nd.cdf(-1.6449 - log_vol) / 0.05
+    gbm_summary = run_gbm_engine(
+        gbm_binary,
+        s0=s0,
+        mu=mu,
+        sigma=sigma,
+        days=days,
+        sims=sims,
+        seed=seed,
+        final_only=True,
+    )["summary"]
+    add_check("constant_variance_var_95", summary["var_95"], s0 - expected_p05, 0.1)
+    add_check(
+        "constant_variance_cvar_95_tail_average_closed_form",
+        s0 - summary["cvar_95"],
+        expected_tail_mean,
+        0.75,
+    )
+    add_check(
+        "constant_variance_var_95_matches_gbm",
+        summary["var_95"],
+        gbm_summary["var_95"],
+        1e-6,
+    )
+    add_check(
+        "constant_variance_cvar_95_matches_gbm",
+        summary["cvar_95"],
+        gbm_summary["cvar_95"],
+        1e-6,
+    )
+    add_check(
+        "constant_variance_var_pct_of_s0",
+        summary["var_95_pct_of_s0"],
+        100.0 * summary["var_95"] / s0,
+        1e-6,
+    )
+    add_check(
+        "constant_variance_cvar_pct_of_s0",
+        summary["cvar_95_pct_of_s0"],
+        100.0 * summary["cvar_95"] / s0,
+        1e-6,
+    )
+    checks.append({
+        "name": "constant_variance_cvar_ge_var",
+        "actual": summary["cvar_95"],
+        "expected": ">= var_95",
+        "passed": summary["cvar_95"] >= summary["var_95"],
+    })
 
     # Zero drift: expected price remains S0, median is below S0.
     zero = run_engine(
@@ -198,6 +275,12 @@ def main() -> int:
         100.0 * math.exp(0.08 * 20.0 / 252.0),
         0.5,
     )
+    checks.append({
+        "name": "garch_stochastic_cvar_ge_var",
+        "actual": stochastic["cvar_95"],
+        "expected": ">= var_95",
+        "passed": stochastic["cvar_95"] >= stochastic["var_95"],
+    })
 
     # Determinism.
     a = run_engine(

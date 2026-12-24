@@ -12,11 +12,17 @@ from fastapi.testclient import TestClient
 # silence upstream starlette TestClient httpx2 deprecation in this test env
 warnings.filterwarnings("ignore", message="Using `httpx` with `starlette.testclient` is deprecated")
 
-from backend.api.app import app
+from backend.api.app import app, GARCH_NEAR_GBM_PERSISTENCE_THRESHOLD
 from backend.api.db import DatabaseUnavailableError
-from backend.api.forecast import TRADING_DAYS_PER_YEAR, annualized_sigma_from_adj_closes
+from backend.api.forecast import (
+    TRADING_DAYS_PER_YEAR,
+    annualized_sigma_from_adj_closes,
+    garch_params_from_adj_closes,
+    run_garch_engine,
+    run_gbm_engine,
+)
 from scripts.backtest_gbm import TRADING_DAYS_PER_YEAR as BT_TRADING_DAYS_PER_YEAR
-from scripts.build_engine import build_engine
+from scripts.build_engine import build_engine, build_garch_engine
 
 
 def make_symbol() -> dict:
@@ -192,8 +198,200 @@ def test_forecast_matches_engine_for_same_origin_and_seed(client, monkeypatch):
     assert body["forecast"] == engine["forecast"]
     assert body["summary"] == engine["summary"]
     assert "last available" in body["assumptions"]["note"].lower()
+    assert "not a maximum possible loss" in body["assumptions"]["note"].lower()
+    assert_tail_risk_fields(body)
     assert "buy" not in json.dumps(body).lower()
     assert "sell" not in json.dumps(body).lower()
+
+
+def assert_tail_risk_fields(body: dict) -> None:
+    summary = body["summary"]
+    s0 = body["inputs"]["s0"]
+    assert summary["var_95"] == pytest.approx(s0 - summary["p05"])
+    assert summary["var_95_pct_of_s0"] == pytest.approx(
+        100.0 * summary["var_95"] / s0
+    )
+    assert summary["cvar_95_pct_of_s0"] == pytest.approx(
+        100.0 * summary["cvar_95"] / s0
+    )
+    assert summary["cvar_95"] >= summary["var_95"]
+    assert summary["var_95"] > 0
+    assert summary["cvar_95"] > 0
+
+
+def test_forecast_garch_matches_engine_for_same_origin_and_seed(client, monkeypatch):
+    symbol = make_symbol()
+    rows = make_recent_rows(n=253)
+    monkeypatch.setattr("backend.api.app.get_symbol", lambda ticker: symbol)
+    monkeypatch.setattr("backend.api.app.get_recent_adj_closes", lambda symbol_id, limit: rows)
+
+    ticker = "RELIANCE.NS"
+    days = 20
+    sims = 10000
+    mu = 0.0
+    seed = 42
+
+    resp = client.get(
+        f"/forecast/{ticker}?days={days}&sims={sims}&mu={mu}&seed={seed}&model=garch"
+    )
+    assert resp.status_code == 200
+    body = resp.json()
+
+    adj_closes = [r["adj_close"] for r in rows]
+    s0 = adj_closes[-1]
+    garch = garch_params_from_adj_closes(adj_closes, mu=mu)
+    binary = build_garch_engine()
+    cmd = [
+        str(binary),
+        "--s0", format(s0, ".15g"),
+        "--mu", format(mu, ".15g"),
+        "--omega", format(garch["omega"], ".15g"),
+        "--alpha", format(garch["alpha"], ".15g"),
+        "--beta", format(garch["beta"], ".15g"),
+        "--v0", format(garch["v0"], ".15g"),
+        "--days", str(days),
+        "--sims", str(sims),
+        "--seed", str(seed),
+    ]
+    cp = subprocess.run(cmd, capture_output=True, text=True, check=True)
+    engine = json.loads(cp.stdout)
+
+    assert body["ticker"] == ticker
+    assert body["model"] == "garch"
+    assert body["inputs"]["model"] == "garch"
+    assert body["inputs"]["garch_method"] == "variance_target_qmle"
+    assert body["inputs"]["omega"] == pytest.approx(garch["omega"])
+    assert body["inputs"]["alpha"] == pytest.approx(garch["alpha"])
+    assert body["inputs"]["beta"] == pytest.approx(garch["beta"])
+    assert body["inputs"]["v0"] == pytest.approx(garch["v0"])
+    assert body["inputs"]["last_data_date"] == rows[-1]["date"]
+
+    assert body["forecast"] == engine["forecast"]
+    assert body["summary"] == engine["summary"]
+    note = body["assumptions"]["note"].lower()
+    assert "garch(1,1)" in note
+    assert "not a maximum possible loss" in note
+    assert_tail_risk_fields(body)
+    assert "buy" not in json.dumps(body).lower()
+    assert "sell" not in json.dumps(body).lower()
+
+
+def test_forecast_garch_near_gbm_note_threshold(client, monkeypatch):
+    symbol = make_symbol()
+    rows = make_recent_rows(n=253)
+    monkeypatch.setattr("backend.api.app.get_symbol", lambda ticker: symbol)
+    monkeypatch.setattr("backend.api.app.get_recent_adj_closes", lambda symbol_id, limit: rows)
+    assert GARCH_NEAR_GBM_PERSISTENCE_THRESHOLD == 0.01
+
+    fitted = {}
+
+    def fake_garch_params(adj_closes, mu):
+        return fitted
+
+    monkeypatch.setattr("backend.api.app.garch_params_from_adj_closes", fake_garch_params)
+    query = "days=5&sims=1000&mu=0&seed=42"
+
+    for persistence, should_show_note in (
+        (GARCH_NEAR_GBM_PERSISTENCE_THRESHOLD - 0.0001, True),
+        (GARCH_NEAR_GBM_PERSISTENCE_THRESHOLD, False),
+        (GARCH_NEAR_GBM_PERSISTENCE_THRESHOLD + 0.0001, False),
+    ):
+        v0 = 0.0001
+        fitted = {
+            "omega": v0 * (1.0 - persistence),
+            "alpha": 0.75 * persistence,
+            "beta": 0.25 * persistence,
+            "v0": v0,
+            "persistence": persistence,
+            "unconditional_variance_daily": v0,
+            "sigma_annual_from_v0": math.sqrt(TRADING_DAYS_PER_YEAR * v0),
+            "method": "variance_target_qmle",
+        }
+        resp = client.get(f"/forecast/RELIANCE.NS?{query}&model=garch")
+        assert resp.status_code == 200
+        note = resp.json()["assumptions"]["garch_near_gbm_note"]
+        if should_show_note:
+            assert note is not None
+            assert "nearly the same as GBM for this window" in note
+            assert "0.01" in note
+        else:
+            assert note is None
+
+    gbm_resp = client.get(f"/forecast/RELIANCE.NS?{query}&model=gbm")
+    assert gbm_resp.status_code == 200
+    assert gbm_resp.json()["assumptions"]["garch_near_gbm_note"] is None
+
+
+def test_forecast_model_routing_and_parameters_do_not_mix_gbm_and_garch(client, monkeypatch):
+    symbol = make_symbol()
+    rows = make_recent_rows(n=253)
+    monkeypatch.setattr("backend.api.app.get_symbol", lambda ticker: symbol)
+    monkeypatch.setattr("backend.api.app.get_recent_adj_closes", lambda symbol_id, limit: rows)
+
+    calls = {"gbm": [], "garch": []}
+    engine_outputs = {}
+
+    def spy_gbm(**kwargs):
+        calls["gbm"].append(kwargs)
+        engine_outputs["gbm"] = run_gbm_engine(**kwargs)
+        return engine_outputs["gbm"]
+
+    def spy_garch(**kwargs):
+        calls["garch"].append(kwargs)
+        engine_outputs["garch"] = run_garch_engine(**kwargs)
+        return engine_outputs["garch"]
+
+    monkeypatch.setattr("backend.api.app.run_gbm_engine", spy_gbm)
+    monkeypatch.setattr("backend.api.app.run_garch_engine", spy_garch)
+
+    query = "days=20&sims=10000&mu=0&seed=42"
+
+    gbm_resp = client.get(f"/forecast/RELIANCE.NS?{query}&model=gbm")
+    assert gbm_resp.status_code == 200
+    gbm_body = gbm_resp.json()
+    assert len(calls["gbm"]) == 1
+    assert calls["garch"] == []
+    assert "sigma" in calls["gbm"][0]
+    assert "omega" not in calls["gbm"][0]
+
+    garch_resp = client.get(f"/forecast/RELIANCE.NS?{query}&model=garch")
+    assert garch_resp.status_code == 200
+    garch_body = garch_resp.json()
+    assert len(calls["gbm"]) == 1
+    assert len(calls["garch"]) == 1
+    garch_call = calls["garch"][0]
+    for key in ("omega", "alpha", "beta", "v0"):
+        assert key in garch_call
+    assert "sigma" not in garch_call
+
+    assert gbm_body["model"] == gbm_body["inputs"]["model"] == "gbm"
+    assert garch_body["model"] == garch_body["inputs"]["model"] == "garch"
+    for key in ("omega", "alpha", "beta", "v0", "garch_method"):
+        assert gbm_body["inputs"][key] is None
+    assert "GBM model" in gbm_body["assumptions"]["note"]
+    assert "GARCH(1,1) model" in garch_body["assumptions"]["note"]
+
+    params = garch_params_from_adj_closes([r["adj_close"] for r in rows], mu=0.0)
+    for key in ("omega", "alpha", "beta", "v0"):
+        assert garch_body["inputs"][key] == pytest.approx(params[key])
+        assert garch_call[key] == pytest.approx(params[key])
+    assert garch_body["inputs"]["garch_method"] == "variance_target_qmle"
+    assert garch_body["inputs"]["sigma_annual"] == pytest.approx(
+        math.sqrt(TRADING_DAYS_PER_YEAR * params["v0"])
+    )
+
+    assert gbm_body["forecast"] == engine_outputs["gbm"]["forecast"]
+    assert gbm_body["summary"] == engine_outputs["gbm"]["summary"]
+    assert garch_body["forecast"] == engine_outputs["garch"]["forecast"]
+    assert garch_body["summary"] == engine_outputs["garch"]["summary"]
+    # This synthetic series has distinct GBM and GARCH outputs, so swapping
+    # either engine or the model-specific inputs cannot pass this test.
+    assert gbm_body["forecast"] != garch_body["forecast"]
+    assert gbm_body["summary"] != garch_body["summary"]
+    assert gbm_body["summary"]["p05"] != garch_body["summary"]["p05"]
+    assert gbm_body["inputs"]["sigma_annual"] != pytest.approx(
+        garch_body["inputs"]["sigma_annual"]
+    )
 
 
 def test_sigma_matches_backtest_formula_and_hand_computed_vector():

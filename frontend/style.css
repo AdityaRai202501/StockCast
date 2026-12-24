@@ -564,6 +564,30 @@ select {
   font-family: var(--font-mono);
 }
 
+/* GARCH near-GBM note (alpha + beta below threshold) */
+.garch-near-gbm-note {
+  margin: 12px 0 16px;
+  padding: 10px 12px;
+  border-left: 3px solid var(--color-accent);
+  background: var(--color-surface-muted);
+  border-radius: 0 var(--radius-control) var(--radius-control) 0;
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--color-ink-secondary);
+}
+
+/* Tail-risk estimates (model outputs, not a maximum loss) */
+.tail-risk-block {
+  margin-top: 20px;
+}
+
+.tail-risk-note {
+  margin: 10px 0 0;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--color-ink-secondary);
+}
+
 /* Warnings / assumptions */
 .warning-box {
   display: flex;

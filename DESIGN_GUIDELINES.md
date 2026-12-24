@@ -26,7 +26,8 @@ The approved Mineral Ivory direction below is **implemented** in the local dashb
 - Self-hosted Newsreader v26, IBM Plex Sans v23, IBM Plex Mono v23 (`frontend/vendor/fonts/`, versions/sources in `FONTS_VERSION.txt`, OFL licences included). Legacy Inter files remain in `frontend/vendor/fonts/inter/` for reference but are not used.
 - Mineral Ivory tokens are implemented in `frontend/style.css`; previous Graphite/Teal, Tokyo Night and Light Paper themes are **historical only** and no longer in the UI.
 - Chart reveal and animation behavior: both chart wrappers start `hidden` (`#prices-chart-wrap`, `#forecast-chart-wrap`); the ticker dropdown starts at a disabled "Select a ticker" placeholder with no auto-selection/auto-load. `revealChartCanvas()` in `frontend/js/charts.js` unhides and resizes a chart when non-empty data arrives. The historical chart animates once (420 ms `easeOutQuart`) on user-driven ticker selection and interval changes (`1M/6M/1Y/5Y`) only, and is disabled under `prefers-reduced-motion`. Initial load, forecast chart, model change, resizes, error/empty/stale responses remain unanimated.
-- Functionality to preserve: historical price retrieval, GBM default and optional GARCH(1,1) simulations, forecast percentile data, API currency formatting, fixed-seed reproducibility, data-age information, backtest context, loading/error/empty states (404/422/503/network), stale-request protection, and existing API contracts.
+- Functionality to preserve: historical price retrieval, GBM default and optional GARCH(1,1) simulations, forecast percentile data, API currency formatting, fixed-seed reproducibility, data-age information, backtest context, 95% VaR/CVaR model estimates, loading/error/empty states (404/422/503/network), stale-request protection, and existing API contracts.
+- Tail-risk display (implemented 2026-12-24): the Summary panel shows 95% VaR and 95% CVaR per forecast as `<currency> <amount> (<pct>% of S0)`, labelled model estimates, with a note that positive values indicate estimated loss and are not a maximum possible loss.
 - Safe rendering is required: API-provided values are rendered with `textContent` (no `innerHTML` for API data).
 
 ---
@@ -288,7 +289,7 @@ The dashboard should follow this hierarchy (top to bottom):
 | Equity/configuration | User inputs for analysis | Ticker, market/exchange (when available), model, interval, horizon, run action |
 | Historical chart | Observed data context | Adjusted close history, date axis, currency-labeled y-axis |
 | Forecast fan chart | Simulation output | p05/p25/p50/p75/p95 range, median, forecast start marker |
-| Supporting statistics | Plain-language and numeric summary | Starting price, ending-range summary, median, key inputs |
+| Supporting statistics | Plain-language and numeric summary | Starting price, ending-range summary, median, 95% VaR/CVaR model estimates, key inputs |
 | Model assumptions | Trust and interpretation | Model selected, drift/volatility assumptions, fixed seed, last price/data-age note |
 | Backtest/validation | Historical calibration context | Existing GBM backtest metrics, GARCH comparison note, source/date |
 
@@ -300,7 +301,7 @@ The dashboard should follow this hierarchy (top to bottom):
 | Equity/configuration | Ticker select, interval buttons, model select, days input, run button |
 | Historical chart | Price history chart panel (`/prices/{ticker}`) |
 | Forecast fan chart | Simulated range chart panel (`/forecast/{ticker}`) |
-| Supporting statistics | Plain-language summary + details list |
+| Supporting statistics | Plain-language summary + details list + 95% VaR/CVaR model-estimate rows |
 | Model assumptions | Data-age warning + assumptions box |
 | Backtest/validation | Static backtest context card/text |
 
@@ -332,7 +333,7 @@ Selection and status must never depend on colour alone. Use text, border weight,
 | Model selector | Choose simulation model | Same selector styling; clear default label | Options: GBM (default benchmark), GARCH(1,1) optional. No “superior/recommended” claim for GARCH | Selected value visible; changing model invalidates stale forecast view until rerun (current behavior) |
 | Historical interval selector | Set history range | Segmented buttons or compact button group | `1M`, `6M`, `1Y`, `5Y` (current) | Selected state uses border/weight/fill plus color; keyboard focus on each button |
 | Forecast horizon input | Set simulation horizon | Numeric input with label and helper text | Trading days; current valid range 1–60, default 20 | Invalid input shows 422/validation message; disabled/loading handled without layout jump |
-| Metric displays | Show key values | Structured label/value rows or metric blocks; tabular numerals | Starting price, last data date, volatility/drift/model inputs, range summary | Values use IBM Plex Mono in redesign; no color-only status meaning |
+| Metric displays | Show key values | Structured label/value rows or metric blocks; tabular numerals | Starting price, last data date, volatility/drift/model inputs, range summary, 95% VaR/CVaR (labelled model estimates; positive = estimated loss; not a maximum loss) | Values use IBM Plex Mono in redesign; no color-only status meaning |
 | Chart panels | Contain charts and chart metadata | `Surface` panel, subtle border, 8px radius, clear heading/subtitle | Includes title, context, chart, legend/notes | Loading/empty/error states inside panel area; chart remains primary |
 | Chart legends | Identify series/bands | Compact legend with swatches/line sample + labels | Forecast legend limited to `90% range`, `50% range`, `Median` | Must not rely on color alone (labels required); swatches distinguish fill/line |
 | Chart tooltips | Show point/range details | Small `Surface`/`Surface Muted` tooltip, border, compact spacing | Trading day, median, 50% interval, 90% interval; 2 decimals; API currency | Readable on all themes; no interactive clutter |
@@ -488,6 +489,13 @@ Additional existing context (from `RESULTS.md`, keep factual): tails were 72 bel
 - Present these as historical calibration/validation results, not live performance guarantees.
 - Do not silently change these figures or imply that they represent live performance.
 
+### 11.4 Tail-risk additions (2026-12-24)
+
+- The `/forecast/{ticker}` response includes `summary.var_95`, `summary.cvar_95`, `summary.var_95_pct_of_s0` and `summary.cvar_95_pct_of_s0` for both GBM and GARCH(1,1). The Summary panel displays them as model estimates, positive = estimated loss, not a maximum possible loss.
+- Historical VaR breach checks on the same 1,930 origins: GBM 72 (3.7306%), GARCH full QMLE 83 (4.3005%), GARCH variance-target QMLE 85 (4.4041%); pooled non-overlapping Kupiec p-values 0.158185, 0.753518 and 0.753518. Descriptive mean realised loss vs mean predicted CVaR on breach days: 12.4537% vs 11.0677% of `S0` (GBM), 11.9267% vs 10.8822% (full), 12.0531% vs 11.1881% (VT).
+- A compact Summary-panel note (`#garch-near-gbm-note`, `textContent` only) is shown for GARCH runs when `alpha + beta < 0.01` (`GARCH_NEAR_GBM_PERSISTENCE_THRESHOLD` in `backend/api/app.py`): “GARCH persistence (alpha + beta) is below 0.01, so the result is nearly the same as GBM for this window.” Hidden for GBM and for fits at or above the threshold; cleared when the forecast view resets.
+- Sources: `RESULTS.md` Section 5 and `GARCH_RESULTS.md` Section 6. These do not change the fixed GBM benchmark decision.
+
 ---
 
 ## 12. Responsive Design
@@ -596,7 +604,7 @@ The approved frontend architecture remains:
 
 ### Implementation note (current)
 
-The current implementation serves `frontend/` via FastAPI static mount (`/static`) and index route (`/`); project root, `.env` and docs are not exposed. Assets use `?v=2` cache-busting to avoid stale cached JS/CSS. Design updates must not expose sensitive files or change backend API behavior.
+The current implementation serves `frontend/` via FastAPI static mount (`/static`) and index route (`/`); project root, `.env` and docs are not exposed. Assets use `?v=4` cache-busting to avoid stale cached JS/CSS. Design updates must not expose sensitive files or change backend API behavior.
 
 ---
 
@@ -659,7 +667,7 @@ Phases 1–4 below are implemented in `frontend/`; Phase 5 checks were run on th
 ### Phase 5 — Responsive/accessibility QA (done locally)
 
 - Desktop/tablet/mobile layouts and keyboard focus checked in a local browser.
-- 404/422/503/network/empty/stale-request behavior preserved; `.venv/bin/python -m pytest -q` → 12 passed (1 upstream Starlette deprecation warning).
+- 404/422/503/network/empty/stale-request behavior preserved; `.venv/bin/python -m pytest -q` → 17 passed (1 upstream Starlette deprecation warning).
 
 ---
 
@@ -668,7 +676,7 @@ Phases 1–4 below are implemented in `frontend/`; Phase 5 checks were run on th
 - **Dark theme (future secondary):** deep brown-charcoal backgrounds, warm off-white text, muted stone borders, softened mineral-blue accents; designed independently (not inverted).
 - **Market/exchange selector:** add when multi-market UX/data flow is ready (currently not a separate control).
 - **Masthead navigation:** only if real destinations exist (avoid placeholder nav).
-- **Additional metrics:** VaR/CVaR/beta or other stats only when computed by backend and documented; no decorative metrics.
+- **Additional metrics:** beta or other stats only when computed by backend and documented; no decorative metrics. VaR and CVaR are implemented as model estimates (documented in `PROJECT_CONTEXT.md`, `RESULTS.md` and `GARCH_RESULTS.md`).
 - **Comparison views:** may be considered later, but must preserve chart readability and non-advisory framing.
 - **Font packaging:** done for the current set (`frontend/vendor/fonts/FONTS_VERSION.txt`, OFL licences); future additional subsets must follow the same version/licence record practice.
 - **Design QA checklist:** add visual regression/manual checklist for chart semantics, states, and responsive behavior for future UI changes.

@@ -181,6 +181,54 @@ def kupiec_pof(n: int, failures: int, expected_rate: float) -> dict:
     }
 
 
+def summarize_var_cvar(records: list[dict]) -> dict:
+    """VaR breach stats and descriptive CVaR comparison on breach days."""
+    n = len(records)
+    if n == 0:
+        return {"n_origins": 0}
+    breaches = [r for r in records if r["var_95_breach"]]
+    count = len(breaches)
+    result = {
+        "n_origins": n,
+        "var_95_breach_count": count,
+        "var_95_breach_rate_pct": round(count / n * 100.0, 4),
+        "cvar_on_breach_days": {
+            "breach_count": count,
+            "descriptive_only": True,
+            "note": (
+                "Descriptive conditional comparison on VaR breach days only; "
+                "no pass/fail test and not a maximum possible loss."
+            ),
+            "mean_realised_loss_price_units": None,
+            "mean_predicted_cvar_price_units": None,
+            "mean_realised_loss_pct_of_s0": None,
+            "mean_predicted_cvar_pct_of_s0": None,
+        },
+    }
+    if count:
+        realised_amounts = [r["s0"] - r["actual"] for r in breaches]
+        predicted_amounts = [r["cvar_95"] for r in breaches]
+        realised_pcts = [
+            (r["s0"] - r["actual"]) / r["s0"] * 100.0 for r in breaches
+        ]
+        predicted_pcts = [r["cvar_95_pct_of_s0"] for r in breaches]
+        result["cvar_on_breach_days"].update({
+            "mean_realised_loss_price_units": round(
+                sum(realised_amounts) / count, 4
+            ),
+            "mean_predicted_cvar_price_units": round(
+                sum(predicted_amounts) / count, 4
+            ),
+            "mean_realised_loss_pct_of_s0": round(
+                sum(realised_pcts) / count, 4
+            ),
+            "mean_predicted_cvar_pct_of_s0": round(
+                sum(predicted_pcts) / count, 4
+            ),
+        })
+    return result
+
+
 def summarize_kupiec(records: list[dict]) -> dict:
     non_overlapping = [
         r for r in records if r["origin_pos"] % NON_OVERLAPPING_EVERY == 0
@@ -285,6 +333,11 @@ def main() -> int:
             "p50": p50,
             "p75": p75,
             "p95": p95,
+            "var_95": summary["var_95"],
+            "cvar_95": summary["cvar_95"],
+            "var_95_pct_of_s0": summary["var_95_pct_of_s0"],
+            "cvar_95_pct_of_s0": summary["cvar_95_pct_of_s0"],
+            "var_95_breach": (s0 - actual) > summary["var_95"],
             "covered90": p05 <= actual <= p95,
             "covered50": p25 <= actual <= p75,
             "below_p05": actual < p05,
@@ -310,6 +363,22 @@ def main() -> int:
         "per_stock": {
             ticker: summarize_kupiec(by_ticker[ticker]) for ticker in symbols
         },
+    }
+    var_cvar = {
+        "definitions": {
+            "var_95": "S0 - simulated p05 of terminal prices; positive means a loss",
+            "var_95_breach": "(S0 - actual) > var_95, equivalent to actual < p05",
+            "cvar_95": "S0 - mean of the worst 5% of simulated terminal prices; positive means a loss",
+            "cvar_on_breach_days": (
+                "Descriptive only: mean realised loss vs mean predicted CVaR on "
+                "VaR breach days; no pass/fail test and not a maximum possible loss."
+            ),
+        },
+        "overall": summarize_var_cvar(records),
+        "per_stock": {
+            ticker: summarize_var_cvar(by_ticker[ticker]) for ticker in symbols
+        },
+        "var_95_kupiec_non_overlapping": kupiec_non_overlapping,
     }
 
     output = {
@@ -339,6 +408,7 @@ def main() -> int:
         },
         "by_origin_year": by_origin_year,
         "kupiec_non_overlapping": kupiec_non_overlapping,
+        "var_cvar": var_cvar,
     }
     print(json.dumps(output, indent=2))
     return 0

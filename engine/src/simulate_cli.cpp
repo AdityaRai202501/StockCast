@@ -282,6 +282,15 @@ int main(int argc, char** argv) {
     double p50 = percentile(finals_sorted, 0.50);
     double p75 = percentile(finals_sorted, 0.75);
     double p95 = percentile(finals_sorted, 0.95);
+    std::size_t tail_count = std::max<std::size_t>(
+        1, static_cast<std::size_t>(
+               std::llround(0.05 * static_cast<double>(finals_sorted.size()))));
+    double tail_mean = std::accumulate(
+                           finals_sorted.begin(),
+                           finals_sorted.begin() + tail_count, 0.0) /
+                       static_cast<double>(tail_count);
+    double var_95 = opt.s0 - p05;
+    double cvar_95 = opt.s0 - tail_mean;
     long long profit = std::count_if(
         finals_sorted.begin(), finals_sorted.end(),
         [&opt](double x) { return x > opt.s0; });
@@ -342,6 +351,10 @@ int main(int argc, char** argv) {
         << ",\"expected_gain\":" << mean - opt.s0
         << ",\"profit_probability\":" << 100.0 * static_cast<double>(profit) /
                static_cast<double>(opt.sims)
+        << ",\"var_95\":" << var_95
+        << ",\"cvar_95\":" << cvar_95
+        << ",\"var_95_pct_of_s0\":" << 100.0 * var_95 / opt.s0
+        << ",\"cvar_95_pct_of_s0\":" << 100.0 * cvar_95 / opt.s0
         << "}}";
 
     std::cout << out.str() << std::endl;

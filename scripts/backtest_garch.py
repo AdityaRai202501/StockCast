@@ -34,6 +34,7 @@ from backtest_gbm import (  # noqa: E402
     load_prices,
     summarize,
     summarize_kupiec,
+    summarize_var_cvar,
 )
 from build_engine import build_garch_engine  # noqa: E402
 from garch_estimation import (  # noqa: E402
@@ -364,6 +365,11 @@ def main() -> int:
             "p50": p50,
             "p75": p75,
             "p95": p95,
+            "var_95": summary["var_95"],
+            "cvar_95": summary["cvar_95"],
+            "var_95_pct_of_s0": summary["var_95_pct_of_s0"],
+            "cvar_95_pct_of_s0": summary["cvar_95_pct_of_s0"],
+            "var_95_breach": (s0 - actual) > summary["var_95"],
             "covered90": p05 <= actual <= p95,
             "covered50": p25 <= actual <= p75,
             "below_p05": actual < p05,
@@ -395,6 +401,13 @@ def main() -> int:
         overall = summarize(method_records)
         yearly = build_by_origin_year(method_records, by_ticker, symbols)
         year_2026 = yearly["overall"].get("2026", {})
+        kupiec_non_overlapping = {
+            "overall": summarize_kupiec(method_records),
+            "per_stock": {
+                ticker: summarize_kupiec(by_ticker[ticker])
+                for ticker in symbols
+            },
+        }
 
         method_outputs[method] = {
             "overall": overall,
@@ -411,12 +424,23 @@ def main() -> int:
                 ticker: summarize(by_ticker[ticker]) for ticker in symbols
             },
             "by_origin_year": yearly,
-            "kupiec_non_overlapping": {
-                "overall": summarize_kupiec(method_records),
+            "kupiec_non_overlapping": kupiec_non_overlapping,
+            "var_cvar": {
+                "definitions": {
+                    "var_95": "S0 - simulated p05 of terminal prices; positive means a loss",
+                    "var_95_breach": "(S0 - actual) > var_95, equivalent to actual < p05",
+                    "cvar_95": "S0 - mean of the worst 5% of simulated terminal prices; positive means a loss",
+                    "cvar_on_breach_days": (
+                        "Descriptive only: mean realised loss vs mean predicted CVaR on "
+                        "VaR breach days; no pass/fail test and not a maximum possible loss."
+                    ),
+                },
+                "overall": summarize_var_cvar(method_records),
                 "per_stock": {
-                    ticker: summarize_kupiec(by_ticker[ticker])
+                    ticker: summarize_var_cvar(by_ticker[ticker])
                     for ticker in symbols
                 },
+                "var_95_kupiec_non_overlapping": kupiec_non_overlapping,
             },
             "estimation": summarize_estimation(jobs, method),
         }

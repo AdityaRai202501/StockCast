@@ -88,6 +88,34 @@ def main() -> int:
     add_check("p95", summary["p95"], expected_p95, 1.5)
     add_check("profit_probability_pct", summary["profit_probability"], expected_prob, 0.6)
 
+    # Tail-risk outputs: S0 - p05 (VaR) and S0 - mean of the worst 5% (CVaR).
+    expected_tail_mean = s0 * math.exp(mu * t) * nd.cdf(-1.6449 - log_vol) / 0.05
+    add_check("var_95", summary["var_95"], s0 - summary["p05"], 1e-6)
+    add_check(
+        "var_95_pct_of_s0",
+        summary["var_95_pct_of_s0"],
+        100.0 * (s0 - summary["p05"]) / s0,
+        1e-6,
+    )
+    add_check(
+        "cvar_95_pct_of_s0",
+        summary["cvar_95_pct_of_s0"],
+        100.0 * summary["cvar_95"] / s0,
+        1e-6,
+    )
+    add_check(
+        "cvar_95_tail_average_closed_form",
+        s0 - summary["cvar_95"],
+        expected_tail_mean,
+        0.75,
+    )
+    checks.append({
+        "name": "cvar_ge_var",
+        "actual": summary["cvar_95"],
+        "expected": ">= var_95",
+        "passed": summary["cvar_95"] >= summary["var_95"],
+    })
+
     # Zero drift: explicit mu=0 should give E[S_T]=S0 and median below S0.
     zero = run_engine(
         binary, s0=s0, mu=0.0, sigma=sigma, days=days, sims=100_000, seed=67890,
