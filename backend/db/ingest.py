@@ -16,20 +16,24 @@ def upsert_symbol(
     market: str,
     currency: str,
     name: str | None = None,
+    instrument_type: str = "stock",
 ) -> int:
     """Insert or update a symbol and return its database id."""
+    if instrument_type not in ("stock", "index"):
+        raise ValueError(f"Unsupported instrument_type: {instrument_type}")
     with conn.cursor() as cur:
         cur.execute(
             """
-            INSERT INTO symbols (ticker, exchange, market, currency, name)
-            VALUES (%s, %s, %s, %s, %s)
+            INSERT INTO symbols (ticker, exchange, market, currency, name, instrument_type)
+            VALUES (%s, %s, %s, %s, %s, %s)
             ON CONFLICT (ticker, exchange) DO UPDATE
             SET market = EXCLUDED.market,
                 currency = EXCLUDED.currency,
-                name = COALESCE(EXCLUDED.name, symbols.name)
+                name = COALESCE(EXCLUDED.name, symbols.name),
+                instrument_type = EXCLUDED.instrument_type
             RETURNING id
             """,
-            (ticker, exchange, market, currency, name),
+            (ticker, exchange, market, currency, name, instrument_type),
         )
         return int(cur.fetchone()[0])
 
@@ -77,6 +81,14 @@ def count_daily_prices(conn: Connection, symbol_id: int) -> int:
         return int(cur.fetchone()[0])
 
 
+def existing_tickers() -> set[str]:
+    """Return tickers already registered in the symbols table."""
+    with connect() as conn:
+        with conn.cursor() as cur:
+            cur.execute("SELECT ticker FROM symbols")
+            return {str(row[0]) for row in cur.fetchall()}
+
+
 def ingest_fetch_result(
     result: dict,
     *,
@@ -84,6 +96,7 @@ def ingest_fetch_result(
     market: str,
     currency: str,
     name: str | None = None,
+    instrument_type: str = "stock",
 ) -> dict:
     """Ingest a result dict from fetch_history() into the database."""
     dates = result["dates"]
@@ -98,6 +111,7 @@ def ingest_fetch_result(
             market=market,
             currency=currency,
             name=name,
+            instrument_type=instrument_type,
         )
         inserted = insert_daily_prices(
             conn,

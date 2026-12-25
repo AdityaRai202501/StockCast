@@ -216,7 +216,12 @@
         return;
       }
 
-      symbols.forEach(function (symbol) {
+      // Indices are stored in the database but are not selectable stock tickers.
+      var stockSymbols = symbols.filter(function (symbol) {
+        return symbol.instrument_type !== "index";
+      });
+
+      stockSymbols.forEach(function (symbol) {
         var option = document.createElement("option");
         option.value = symbol.ticker;
         // Keep label simple and readable.
@@ -423,11 +428,15 @@
     setText(detailVar95, formatTailRisk(summary.var_95, summary.var_95_pct_of_s0, currency));
     setText(detailCvar95, formatTailRisk(summary.cvar_95, summary.cvar_95_pct_of_s0, currency));
 
+    var warningText = "";
+    if (Array.isArray(assumptions.warnings) && assumptions.warnings.length > 0) {
+      warningText = " Warnings: " + assumptions.warnings.join(" ");
+    }
     setText(
       assumptionsText,
       (assumptions.note || "No assumptions text was returned by the API.") +
       " Volatility: " + (assumptions.volatility || "-") +
-      ". Drift: " + (assumptions.drift || "-") + "."
+      ". Drift: " + (assumptions.drift || "-") + "." + warningText
     );
 
     var ageLabel = (typeof dataAgeDays === "number") ? (String(dataAgeDays) + " day(s)") : "unknown";

@@ -407,3 +407,8 @@ Price-unit averages are in INR for this NSE-only universe. The CVaR
 comparison is descriptive and conditional on VaR breach days; it is not a
 maximum possible loss and does not change the fixed evaluation criterion or
 the GBM benchmark decision.
+
+## Data quality notes (Stage 1 investigation; no backtest figures changed)
+
+- 2026-01-15 (NSE CM holiday: Municipal Corporation Election - Maharashtra) is present as a stored row for 50/50 stock symbols and missing for `^NSEI` in the raw ingested dataset. Raw DB/CSV rows were **not** changed. Read paths (screener/prices/forecast/VaR/CVaR) exclude this row via additive `price_events` metadata; published backtest results above remain unchanged because backtests read raw data.
+- 2025-02-01 (Saturday Union Budget special trading session) and 2025-10-21 (Diwali Muhurat trading session; CM holiday-master lists Diwali Laxmi Pujan) were confirmed by NSE bhavcopy availability (`sec_bhavdata_full_01022025.csv`, `sec_bhavdata_full_21102025.csv`) and kept.

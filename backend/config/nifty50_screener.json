@@ -1,0 +1,492 @@
+{
+  "exchange": "NSE",
+  "market": "IN",
+  "currency": "INR",
+  "start_date": "2021-12-01",
+  "end_date": "2026-11-30",
+  "source": {
+    "name": "Official Nifty 50 constituents CSV (NSE / Nifty Indices)",
+    "url": "https://nsearchives.nseindia.com/content/indices/ind_nifty50list.csv",
+    "mirror_url": "https://www.niftyindices.com/IndexConstituent/ind_nifty50list.csv",
+    "retrieved_at_utc": "2026-12-24T12:16:56Z",
+    "snapshot_file": "backend/config/nifty50_constituents_2026-12-24.csv",
+    "sha256": "f5ba4027d935ae72879d5c24bbebf0e8439ec8ed504ffdf4175fde69206244b3",
+    "rows": 50,
+    "ticker_mapping": "<NSE Symbol>.NS; index mapped to ^NSEI"
+  },
+  "protected_tickers": [
+    "RELIANCE.NS",
+    "TCS.NS",
+    "INFY.NS",
+    "ITC.NS",
+    "TATASTEEL.NS",
+    "HDFCBANK.NS",
+    "ICICIBANK.NS",
+    "MARUTI.NS",
+    "SUNPHARMA.NS",
+    "BHARTIARTL.NS"
+  ],
+  "skip_existing": true,
+  "instruments": [
+    {
+      "ticker": "ADANIENT.NS",
+      "nse_symbol": "ADANIENT",
+      "name": "Adani Enterprises Ltd.",
+      "industry": "Metals & Mining",
+      "isin": "INE423A01024",
+      "series": "EQ",
+      "instrument_type": "stock"
+    },
+    {
+      "ticker": "ADANIPORTS.NS",
+      "nse_symbol": "ADANIPORTS",
+      "name": "Adani Ports and Special Economic Zone Ltd.",
+      "industry": "Services",
+      "isin": "INE742F01042",
+      "series": "EQ",
+      "instrument_type": "stock"
+    },
+    {
+      "ticker": "APOLLOHOSP.NS",
+      "nse_symbol": "APOLLOHOSP",
+      "name": "Apollo Hospitals Enterprise Ltd.",
+      "industry": "Healthcare",
+      "isin": "INE437A01024",
+      "series": "EQ",
+      "instrument_type": "stock"
+    },
+    {
+      "ticker": "ASIANPAINT.NS",
+      "nse_symbol": "ASIANPAINT",
+      "name": "Asian Paints Ltd.",
+      "industry": "Consumer Durables",
+      "isin": "INE021A01026",
+      "series": "EQ",
+      "instrument_type": "stock"
+    },
+    {
+      "ticker": "AXISBANK.NS",
+      "nse_symbol": "AXISBANK",
+      "name": "Axis Bank Ltd.",
+      "industry": "Financial Services",
+      "isin": "INE238A01034",
+      "series": "EQ",
+      "instrument_type": "stock"
+    },
+    {
+      "ticker": "BSE.NS",
+      "nse_symbol": "BSE",
+      "name": "BSE Ltd.",
+      "industry": "Financial Services",
+      "isin": "INE118H01025",
+      "series": "EQ",
+      "instrument_type": "stock"
+    },
+    {
+      "ticker": "BAJAJ-AUTO.NS",
+      "nse_symbol": "BAJAJ-AUTO",
+      "name": "Bajaj Auto Ltd.",
+      "industry": "Automobile and Auto Components",
+      "isin": "INE917I01010",
+      "series": "EQ",
+      "instrument_type": "stock"
+    },
+    {
+      "ticker": "BAJFINANCE.NS",
+      "nse_symbol": "BAJFINANCE",
+      "name": "Bajaj Finance Ltd.",
+      "industry": "Financial Services",
+      "isin": "INE296A01032",
+      "series": "EQ",
+      "instrument_type": "stock"
+    },
+    {
+      "ticker": "BAJAJFINSV.NS",
+      "nse_symbol": "BAJAJFINSV",
+      "name": "Bajaj Finserv Ltd.",
+      "industry": "Financial Services",
+      "isin": "INE918I01026",
+      "series": "EQ",
+      "instrument_type": "stock"
+    },
+    {
+      "ticker": "BEL.NS",
+      "nse_symbol": "BEL",
+      "name": "Bharat Electronics Ltd.",
+      "industry": "Capital Goods",
+      "isin": "INE263A01024",
+      "series": "EQ",
+      "instrument_type": "stock"
+    },
+    {
+      "ticker": "BHARTIARTL.NS",
+      "nse_symbol": "BHARTIARTL",
+      "name": "Bharti Airtel Ltd.",
+      "industry": "Telecommunication",
+      "isin": "INE397D01024",
+      "series": "EQ",
+      "instrument_type": "stock"
+    },
+    {
+      "ticker": "CIPLA.NS",
+      "nse_symbol": "CIPLA",
+      "name": "Cipla Ltd.",
+      "industry": "Healthcare",
+      "isin": "INE059A01026",
+      "series": "EQ",
+      "instrument_type": "stock"
+    },
+    {
+      "ticker": "COALINDIA.NS",
+      "nse_symbol": "COALINDIA",
+      "name": "Coal India Ltd.",
+      "industry": "Oil Gas & Consumable Fuels",
+      "isin": "INE522F01014",
+      "series": "EQ",
+      "instrument_type": "stock"
+    },
+    {
+      "ticker": "DRREDDY.NS",
+      "nse_symbol": "DRREDDY",
+      "name": "Dr. Reddy's Laboratories Ltd.",
+      "industry": "Healthcare",
+      "isin": "INE089A01031",
+      "series": "EQ",
+      "instrument_type": "stock"
+    },
+    {
+      "ticker": "EICHERMOT.NS",
+      "nse_symbol": "EICHERMOT",
+      "name": "Eicher Motors Ltd.",
+      "industry": "Automobile and Auto Components",
+      "isin": "INE066A01021",
+      "series": "EQ",
+      "instrument_type": "stock"
+    },
+    {
+      "ticker": "ETERNAL.NS",
+      "nse_symbol": "ETERNAL",
+      "name": "Eternal Ltd.",
+      "industry": "Consumer Services",
+      "isin": "INE758T01015",
+      "series": "EQ",
+      "instrument_type": "stock"
+    },
+    {
+      "ticker": "GRASIM.NS",
+      "nse_symbol": "GRASIM",
+      "name": "Grasim Industries Ltd.",
+      "industry": "Construction Materials",
+      "isin": "INE047A01021",
+      "series": "EQ",
+      "instrument_type": "stock"
+    },
+    {
+      "ticker": "HCLTECH.NS",
+      "nse_symbol": "HCLTECH",
+      "name": "HCL Technologies Ltd.",
+      "industry": "Information Technology",
+      "isin": "INE860A01027",
+      "series": "EQ",
+      "instrument_type": "stock"
+    },
+    {
+      "ticker": "HDFCBANK.NS",
+      "nse_symbol": "HDFCBANK",
+      "name": "HDFC Bank Ltd.",
+      "industry": "Financial Services",
+      "isin": "INE040A01034",
+      "series": "EQ",
+      "instrument_type": "stock"
+    },
+    {
+      "ticker": "HDFCLIFE.NS",
+      "nse_symbol": "HDFCLIFE",
+      "name": "HDFC Life Insurance Company Ltd.",
+      "industry": "Financial Services",
+      "isin": "INE795G01014",
+      "series": "EQ",
+      "instrument_type": "stock"
+    },
+    {
+      "ticker": "HINDALCO.NS",
+      "nse_symbol": "HINDALCO",
+      "name": "Hindalco Industries Ltd.",
+      "industry": "Metals & Mining",
+      "isin": "INE038A01020",
+      "series": "EQ",
+      "instrument_type": "stock"
+    },
+    {
+      "ticker": "HINDUNILVR.NS",
+      "nse_symbol": "HINDUNILVR",
+      "name": "Hindustan Unilever Ltd.",
+      "industry": "Fast Moving Consumer Goods",
+      "isin": "INE030A01027",
+      "series": "EQ",
+      "instrument_type": "stock"
+    },
+    {
+      "ticker": "ICICIBANK.NS",
+      "nse_symbol": "ICICIBANK",
+      "name": "ICICI Bank Ltd.",
+      "industry": "Financial Services",
+      "isin": "INE090A01021",
+      "series": "EQ",
+      "instrument_type": "stock"
+    },
+    {
+      "ticker": "ITC.NS",
+      "nse_symbol": "ITC",
+      "name": "ITC Ltd.",
+      "industry": "Fast Moving Consumer Goods",
+      "isin": "INE154A01025",
+      "series": "EQ",
+      "instrument_type": "stock"
+    },
+    {
+      "ticker": "INFY.NS",
+      "nse_symbol": "INFY",
+      "name": "Infosys Ltd.",
+      "industry": "Information Technology",
+      "isin": "INE009A01021",
+      "series": "EQ",
+      "instrument_type": "stock"
+    },
+    {
+      "ticker": "INDIGO.NS",
+      "nse_symbol": "INDIGO",
+      "name": "InterGlobe Aviation Ltd.",
+      "industry": "Services",
+      "isin": "INE646L01027",
+      "series": "EQ",
+      "instrument_type": "stock"
+    },
+    {
+      "ticker": "JSWSTEEL.NS",
+      "nse_symbol": "JSWSTEEL",
+      "name": "JSW Steel Ltd.",
+      "industry": "Metals & Mining",
+      "isin": "INE019A01038",
+      "series": "EQ",
+      "instrument_type": "stock"
+    },
+    {
+      "ticker": "JIOFIN.NS",
+      "nse_symbol": "JIOFIN",
+      "name": "Jio Financial Services Ltd.",
+      "industry": "Financial Services",
+      "isin": "INE758E01017",
+      "series": "EQ",
+      "instrument_type": "stock"
+    },
+    {
+      "ticker": "KOTAKBANK.NS",
+      "nse_symbol": "KOTAKBANK",
+      "name": "Kotak Mahindra Bank Ltd.",
+      "industry": "Financial Services",
+      "isin": "INE237A01036",
+      "series": "EQ",
+      "instrument_type": "stock"
+    },
+    {
+      "ticker": "LT.NS",
+      "nse_symbol": "LT",
+      "name": "Larsen & Toubro Ltd.",
+      "industry": "Construction",
+      "isin": "INE018A01030",
+      "series": "EQ",
+      "instrument_type": "stock"
+    },
+    {
+      "ticker": "M&M.NS",
+      "nse_symbol": "M&M",
+      "name": "Mahindra & Mahindra Ltd.",
+      "industry": "Automobile and Auto Components",
+      "isin": "INE101A01026",
+      "series": "EQ",
+      "instrument_type": "stock"
+    },
+    {
+      "ticker": "MARUTI.NS",
+      "nse_symbol": "MARUTI",
+      "name": "Maruti Suzuki India Ltd.",
+      "industry": "Automobile and Auto Components",
+      "isin": "INE585B01010",
+      "series": "EQ",
+      "instrument_type": "stock"
+    },
+    {
+      "ticker": "MAXHEALTH.NS",
+      "nse_symbol": "MAXHEALTH",
+      "name": "Max Healthcare Institute Ltd.",
+      "industry": "Healthcare",
+      "isin": "INE027H01010",
+      "series": "EQ",
+      "instrument_type": "stock"
+    },
+    {
+      "ticker": "NTPC.NS",
+      "nse_symbol": "NTPC",
+      "name": "NTPC Ltd.",
+      "industry": "Power",
+      "isin": "INE733E01010",
+      "series": "EQ",
+      "instrument_type": "stock"
+    },
+    {
+      "ticker": "NESTLEIND.NS",
+      "nse_symbol": "NESTLEIND",
+      "name": "Nestle India Ltd.",
+      "industry": "Fast Moving Consumer Goods",
+      "isin": "INE239A01024",
+      "series": "EQ",
+      "instrument_type": "stock"
+    },
+    {
+      "ticker": "ONGC.NS",
+      "nse_symbol": "ONGC",
+      "name": "Oil & Natural Gas Corporation Ltd.",
+      "industry": "Oil Gas & Consumable Fuels",
+      "isin": "INE213A01029",
+      "series": "EQ",
+      "instrument_type": "stock"
+    },
+    {
+      "ticker": "POWERGRID.NS",
+      "nse_symbol": "POWERGRID",
+      "name": "Power Grid Corporation of India Ltd.",
+      "industry": "Power",
+      "isin": "INE752E01010",
+      "series": "EQ",
+      "instrument_type": "stock"
+    },
+    {
+      "ticker": "RELIANCE.NS",
+      "nse_symbol": "RELIANCE",
+      "name": "Reliance Industries Ltd.",
+      "industry": "Oil Gas & Consumable Fuels",
+      "isin": "INE002A01018",
+      "series": "EQ",
+      "instrument_type": "stock"
+    },
+    {
+      "ticker": "SBILIFE.NS",
+      "nse_symbol": "SBILIFE",
+      "name": "SBI Life Insurance Company Ltd.",
+      "industry": "Financial Services",
+      "isin": "INE123W01016",
+      "series": "EQ",
+      "instrument_type": "stock"
+    },
+    {
+      "ticker": "SHRIRAMFIN.NS",
+      "nse_symbol": "SHRIRAMFIN",
+      "name": "Shriram Finance Ltd.",
+      "industry": "Financial Services",
+      "isin": "INE721A01047",
+      "series": "EQ",
+      "instrument_type": "stock"
+    },
+    {
+      "ticker": "SBIN.NS",
+      "nse_symbol": "SBIN",
+      "name": "State Bank of India",
+      "industry": "Financial Services",
+      "isin": "INE062A01020",
+      "series": "EQ",
+      "instrument_type": "stock"
+    },
+    {
+      "ticker": "SUNPHARMA.NS",
+      "nse_symbol": "SUNPHARMA",
+      "name": "Sun Pharmaceutical Industries Ltd.",
+      "industry": "Healthcare",
+      "isin": "INE044A01036",
+      "series": "EQ",
+      "instrument_type": "stock"
+    },
+    {
+      "ticker": "TCS.NS",
+      "nse_symbol": "TCS",
+      "name": "Tata Consultancy Services Ltd.",
+      "industry": "Information Technology",
+      "isin": "INE467B01029",
+      "series": "EQ",
+      "instrument_type": "stock"
+    },
+    {
+      "ticker": "TATACONSUM.NS",
+      "nse_symbol": "TATACONSUM",
+      "name": "Tata Consumer Products Ltd.",
+      "industry": "Fast Moving Consumer Goods",
+      "isin": "INE192A01025",
+      "series": "EQ",
+      "instrument_type": "stock"
+    },
+    {
+      "ticker": "TMPV.NS",
+      "nse_symbol": "TMPV",
+      "name": "Tata Motors Passenger Vehicles Ltd.",
+      "industry": "Automobile and Auto Components",
+      "isin": "INE155A01022",
+      "series": "EQ",
+      "instrument_type": "stock"
+    },
+    {
+      "ticker": "TATASTEEL.NS",
+      "nse_symbol": "TATASTEEL",
+      "name": "Tata Steel Ltd.",
+      "industry": "Metals & Mining",
+      "isin": "INE081A01020",
+      "series": "EQ",
+      "instrument_type": "stock"
+    },
+    {
+      "ticker": "TECHM.NS",
+      "nse_symbol": "TECHM",
+      "name": "Tech Mahindra Ltd.",
+      "industry": "Information Technology",
+      "isin": "INE669C01036",
+      "series": "EQ",
+      "instrument_type": "stock"
+    },
+    {
+      "ticker": "TITAN.NS",
+      "nse_symbol": "TITAN",
+      "name": "Titan Company Ltd.",
+      "industry": "Consumer Durables",
+      "isin": "INE280A01028",
+      "series": "EQ",
+      "instrument_type": "stock"
+    },
+    {
+      "ticker": "TRENT.NS",
+      "nse_symbol": "TRENT",
+      "name": "Trent Ltd.",
+      "industry": "Consumer Services",
+      "isin": "INE849A01020",
+      "series": "EQ",
+      "instrument_type": "stock"
+    },
+    {
+      "ticker": "ULTRACEMCO.NS",
+      "nse_symbol": "ULTRACEMCO",
+      "name": "UltraTech Cement Ltd.",
+      "industry": "Construction Materials",
+      "isin": "INE481G01011",
+      "series": "EQ",
+      "instrument_type": "stock"
+    },
+    {
+      "ticker": "^NSEI",
+      "nse_symbol": "NIFTY 50",
+      "name": "Nifty 50 Index",
+      "industry": "Index",
+      "isin": null,
+      "series": null,
+      "instrument_type": "index"
+    }
+  ],
+  "unresolved_tickers": []
+}

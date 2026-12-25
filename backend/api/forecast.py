@@ -16,6 +16,7 @@ from typing import Any
 
 import numpy as np
 
+from backend.api.price_events import filter_returns_for_window
 from scripts.build_engine import build_engine, build_garch_engine
 from scripts.garch_estimation import fit_garch
 
@@ -53,21 +54,40 @@ def _prices_array(adj_closes: list[float]) -> np.ndarray:
     return prices
 
 
-def trailing_log_returns(adj_closes: list[float]) -> np.ndarray:
-    """Trailing 252 daily log returns from adjusted closes (same window as GBM)."""
+def trailing_log_returns(
+    adj_closes: list[float],
+    dates: list[str] | None = None,
+    excluded_return_end_dates: list[str] | None = None,
+) -> np.ndarray:
+    """Trailing daily log returns from adjusted closes (same window as GBM).
+
+    When event dates are excluded, returns whose end date is excluded are
+    dropped and the window is taken from the remaining returns.
+    """
     prices = _prices_array(adj_closes)
     returns = np.diff(np.log(prices))
+    if dates is not None and excluded_return_end_dates:
+        if len(dates) != len(prices):
+            raise ValueError("dates and adj_closes must have equal length")
+        returns, _ = filter_returns_for_window(dates, returns, excluded_return_end_dates)
     trailing_returns = returns[-TRAILING_WINDOW:]
-    if len(trailing_returns) != TRAILING_WINDOW:
+    if len(trailing_returns) < TRAILING_WINDOW:
         raise ValueError(
-            f"need at least {MIN_PRICES} adjusted-close prices for a {TRAILING_WINDOW}-return trailing window"
+            f"need at least {TRAILING_WINDOW} usable daily returns for a {TRAILING_WINDOW}-return trailing window "
+            f"after applying price-event exclusions (found {len(trailing_returns)})"
         )
+    if len(trailing_returns) > TRAILING_WINDOW:
+        trailing_returns = trailing_returns[-TRAILING_WINDOW:]
     if not np.all(np.isfinite(trailing_returns)):
         raise ValueError("returns contain non-finite values")
     return trailing_returns
 
 
-def annualized_sigma_from_adj_closes(adj_closes: list[float]) -> float:
+def annualized_sigma_from_adj_closes(
+    adj_closes: list[float],
+    dates: list[str] | None = None,
+    excluded_return_end_dates: list[str] | None = None,
+) -> float:
     """Annualized trailing volatility, same formula as scripts/backtest_gbm.py.
 
     - daily log returns from adj_close
@@ -75,7 +95,7 @@ def annualized_sigma_from_adj_closes(adj_closes: list[float]) -> float:
     - sample std dev (ddof=1)
     - annualized by sqrt(252)
     """
-    trailing_returns = trailing_log_returns(adj_closes)
+    trailing_returns = trailing_log_returns(adj_closes, dates=dates, excluded_return_end_dates=excluded_return_end_dates)
     sigma_daily = float(np.std(trailing_returns, ddof=1))
     sigma_annual = sigma_daily * math.sqrt(TRADING_DAYS_PER_YEAR)
     if not math.isfinite(sigma_annual) or sigma_annual < 0:
@@ -83,14 +103,19 @@ def annualized_sigma_from_adj_closes(adj_closes: list[float]) -> float:
     return sigma_annual
 
 
-def garch_params_from_adj_closes(adj_closes: list[float], mu: float = 0.0) -> dict[str, Any]:
+def garch_params_from_adj_closes(
+    adj_closes: list[float],
+    mu: float = 0.0,
+    dates: list[str] | None = None,
+    excluded_return_end_dates: list[str] | None = None,
+) -> dict[str, Any]:
     """Fit GARCH(1,1) (variance-target QMLE) on the same trailing window.
 
     Uses the existing estimator in scripts/garch_estimation.py. Variance targeting
     is used because it had the marginally lower pooled interval score in
     GARCH_RESULTS.md (while GBM remains the default benchmark).
     """
-    trailing_returns = trailing_log_returns(adj_closes)
+    trailing_returns = trailing_log_returns(adj_closes, dates=dates, excluded_return_end_dates=excluded_return_end_dates)
     fit = fit_garch(trailing_returns, method="variance_target", mu=mu)
     return {
         "omega": float(fit["omega"]),

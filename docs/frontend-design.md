@@ -170,7 +170,7 @@ Static text (source/date labeled in UI):
 - Chart.js 4.6.3 vendored locally in `frontend/vendor/` (`VERSION.txt` records version and checksums).
 - Newsreader, IBM Plex Sans and IBM Plex Mono self-hosted in `frontend/vendor/fonts/` (`FONTS_VERSION.txt` + OFL licences).
 - API values are rendered using `textContent` (no `innerHTML`/`outerHTML` sinks).
-- Served by FastAPI from `frontend/` only (`/` and `/static`); project root, `.env` and docs are not exposed. Static JS/CSS links use `?v=4` cache-busting.
+- Served by FastAPI from `frontend/` only (`/` and `/static`); project root, `.env` and docs are not exposed. Static JS/CSS links use `?v=5` cache-busting.
 - Forecast model is user-selectable (`gbm` default, `garch` optional) and passed as `model` to `/forecast`.
 
 ## Files

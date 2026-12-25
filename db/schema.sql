@@ -1,4 +1,4 @@
--- StockCast database schema (TimescaleDB / PostgreSQL 17).
+ -- StockCast database schema (TimescaleDB / PostgreSQL 17).
 --
 -- Design:
 --   - symbols is a dimension/lookup table for tickers per exchange.
@@ -19,9 +19,24 @@ CREATE TABLE IF NOT EXISTS symbols (
     market      TEXT NOT NULL CHECK (market IN ('IN', 'US')),
     currency    TEXT NOT NULL CHECK (currency IN ('INR', 'USD')),
     name        TEXT,
+    instrument_type TEXT NOT NULL DEFAULT 'stock' CHECK (instrument_type IN ('stock', 'index')),
     created_at  TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     UNIQUE (ticker, exchange)
 );
+
+-- Idempotent upgrade for databases created before instrument_type existed.
+ALTER TABLE symbols ADD COLUMN IF NOT EXISTS instrument_type TEXT NOT NULL DEFAULT 'stock';
+DO $$
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_constraint WHERE conname = 'symbols_instrument_type_check'
+    ) THEN
+        ALTER TABLE symbols
+            ADD CONSTRAINT symbols_instrument_type_check
+            CHECK (instrument_type IN ('stock', 'index'));
+    END IF;
+END
+$$;
 
 CREATE TABLE IF NOT EXISTS daily_prices (
     symbol_id   BIGINT NOT NULL REFERENCES symbols(id) ON DELETE CASCADE,
@@ -57,3 +72,18 @@ $$;
 -- the descending date order explicit for that access pattern.
 CREATE INDEX IF NOT EXISTS daily_prices_symbol_date_idx
     ON daily_prices (symbol_id, date DESC);
+
+-- Additive read-time data quality/corporate-action events.
+-- Never used to mutate daily_prices; backtests read raw data.
+CREATE TABLE IF NOT EXISTS price_events (
+    id          BIGSERIAL PRIMARY KEY,
+    ticker      TEXT NOT NULL,
+    event_date  DATE NOT NULL,
+    type        TEXT NOT NULL,
+    factor      NUMERIC(18, 8),
+    action      TEXT NOT NULL,
+    source_url  TEXT,
+    note        TEXT,
+    created_at  TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    UNIQUE (ticker, event_date, type, action)
+);

@@ -40,7 +40,7 @@ KUPIEC_LOWER_TAIL_EXPECTED_FAILURE_RATE = 0.05
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--config", default="backend/config/nse_stocks.json")
+    parser.add_argument("--config", default="backend/config/backtest_universe_nse10.json")
     parser.add_argument("--start", default="2021-12-01")
     parser.add_argument("--end", default="2026-11-30")
     parser.add_argument("--sims", type=int, default=10_000)

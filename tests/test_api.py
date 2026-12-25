@@ -13,7 +13,7 @@ from fastapi.testclient import TestClient
 warnings.filterwarnings("ignore", message="Using `httpx` with `starlette.testclient` is deprecated")
 
 from backend.api.app import app, GARCH_NEAR_GBM_PERSISTENCE_THRESHOLD
-from backend.api.db import DatabaseUnavailableError
+from backend.api.db import DatabaseUnavailableError, PriceEventsNotReadyError
 from backend.api.forecast import (
     TRADING_DAYS_PER_YEAR,
     annualized_sigma_from_adj_closes,
@@ -89,6 +89,81 @@ def test_symbols_db_down_returns_503(client, monkeypatch):
     assert resp.status_code == 503
     assert "Database unavailable" in resp.json()["detail"]
 
+def test_prices_missing_price_events_returns_503(client, monkeypatch):
+    monkeypatch.setattr("backend.api.app.get_symbol", lambda ticker: make_symbol())
+    def _boom(*args, **kwargs):
+        raise PriceEventsNotReadyError(
+            "price_events table is missing; run `python -m backend.db.migrate` before using read APIs"
+        )
+    monkeypatch.setattr("backend.api.app.get_prices", _boom)
+    resp = client.get("/prices/RELIANCE.NS")
+    assert resp.status_code == 503
+    assert "python -m backend.db.migrate" in resp.json()["detail"]
+
+
+def test_forecast_missing_price_events_returns_503(client, monkeypatch):
+    monkeypatch.setattr("backend.api.app.get_symbol", lambda ticker: make_symbol())
+    def _boom(*args, **kwargs):
+        raise PriceEventsNotReadyError(
+            "price_events table is empty; run `python -m backend.db.migrate` to seed required read-path events"
+        )
+    monkeypatch.setattr("backend.api.app.get_recent_adjusted_close_series", _boom)
+    resp = client.get("/forecast/RELIANCE.NS")
+    assert resp.status_code == 503
+    assert "python -m backend.db.migrate" in resp.json()["detail"]
+
+
+
+def test_symbols_include_instrument_type(client, monkeypatch):
+    monkeypatch.setattr(
+        "backend.api.app.list_symbols",
+        lambda: [
+            {
+                "ticker": "RELIANCE.NS",
+                "exchange": "NSE",
+                "market": "IN",
+                "currency": "INR",
+                "name": "Reliance Industries",
+                "instrument_type": "stock",
+            },
+            {
+                "ticker": "^NSEI",
+                "exchange": "NSE",
+                "market": "IN",
+                "currency": "INR",
+                "name": "Nifty 50 Index",
+                "instrument_type": "index",
+            },
+        ],
+    )
+    resp = client.get("/symbols")
+    assert resp.status_code == 200
+    by_ticker = {s["ticker"]: s for s in resp.json()["symbols"]}
+    assert by_ticker["RELIANCE.NS"]["instrument_type"] == "stock"
+    assert by_ticker["^NSEI"]["instrument_type"] == "index"
+
+
+def test_forecast_rejects_index_with_clear_error(client, monkeypatch):
+    index_symbol = {
+        "id": 99,
+        "ticker": "^NSEI",
+        "exchange": "NSE",
+        "market": "IN",
+        "currency": "INR",
+        "name": "Nifty 50 Index",
+        "instrument_type": "index",
+    }
+    monkeypatch.setattr("backend.api.app.get_symbol", lambda ticker: index_symbol)
+    monkeypatch.setattr(
+        "backend.api.app.get_recent_adjusted_close_series",
+        lambda symbol_id, limit: (_ for _ in ()).throw(AssertionError("should not query prices for an index")),
+    )
+    resp = client.get("/forecast/%5ENSEI")
+    assert resp.status_code == 400
+    detail = resp.json()["detail"].lower()
+    assert "index" in detail
+    assert "stock" in detail
+
 
 def test_forecast_unknown_ticker_returns_404(client, monkeypatch):
     monkeypatch.setattr("backend.api.app.get_symbol", lambda ticker: None)
@@ -143,7 +218,7 @@ def test_forecast_matches_engine_for_same_origin_and_seed(client, monkeypatch):
     symbol = make_symbol()
     rows = make_recent_rows(n=253)
     monkeypatch.setattr("backend.api.app.get_symbol", lambda ticker: symbol)
-    monkeypatch.setattr("backend.api.app.get_recent_adj_closes", lambda symbol_id, limit: rows)
+    monkeypatch.setattr("backend.api.app.get_recent_adjusted_close_series", lambda symbol_id, limit: {"prices": rows, "warnings": [], "excluded_return_dates": [], "not_comparable_window": False, "ticker": rows[0].get('ticker','T') if rows else 'T'})
 
     ticker = "RELIANCE.NS"
     days = 20
@@ -223,7 +298,7 @@ def test_forecast_garch_matches_engine_for_same_origin_and_seed(client, monkeypa
     symbol = make_symbol()
     rows = make_recent_rows(n=253)
     monkeypatch.setattr("backend.api.app.get_symbol", lambda ticker: symbol)
-    monkeypatch.setattr("backend.api.app.get_recent_adj_closes", lambda symbol_id, limit: rows)
+    monkeypatch.setattr("backend.api.app.get_recent_adjusted_close_series", lambda symbol_id, limit: {"prices": rows, "warnings": [], "excluded_return_dates": [], "not_comparable_window": False, "ticker": rows[0].get('ticker','T') if rows else 'T'})
 
     ticker = "RELIANCE.NS"
     days = 20
@@ -280,12 +355,12 @@ def test_forecast_garch_near_gbm_note_threshold(client, monkeypatch):
     symbol = make_symbol()
     rows = make_recent_rows(n=253)
     monkeypatch.setattr("backend.api.app.get_symbol", lambda ticker: symbol)
-    monkeypatch.setattr("backend.api.app.get_recent_adj_closes", lambda symbol_id, limit: rows)
+    monkeypatch.setattr("backend.api.app.get_recent_adjusted_close_series", lambda symbol_id, limit: {"prices": rows, "warnings": [], "excluded_return_dates": [], "not_comparable_window": False, "ticker": rows[0].get('ticker','T') if rows else 'T'})
     assert GARCH_NEAR_GBM_PERSISTENCE_THRESHOLD == 0.01
 
     fitted = {}
 
-    def fake_garch_params(adj_closes, mu):
+    def fake_garch_params(adj_closes, mu=0.0, dates=None, excluded_return_end_dates=None):
         return fitted
 
     monkeypatch.setattr("backend.api.app.garch_params_from_adj_closes", fake_garch_params)
@@ -326,7 +401,7 @@ def test_forecast_model_routing_and_parameters_do_not_mix_gbm_and_garch(client, 
     symbol = make_symbol()
     rows = make_recent_rows(n=253)
     monkeypatch.setattr("backend.api.app.get_symbol", lambda ticker: symbol)
-    monkeypatch.setattr("backend.api.app.get_recent_adj_closes", lambda symbol_id, limit: rows)
+    monkeypatch.setattr("backend.api.app.get_recent_adjusted_close_series", lambda symbol_id, limit: {"prices": rows, "warnings": [], "excluded_return_dates": [], "not_comparable_window": False, "ticker": rows[0].get('ticker','T') if rows else 'T'})
 
     calls = {"gbm": [], "garch": []}
     engine_outputs = {}
@@ -433,7 +508,7 @@ def test_forecast_insufficient_history_returns_400(client, monkeypatch):
     symbol = make_symbol()
     rows = make_recent_rows(n=100)
     monkeypatch.setattr("backend.api.app.get_symbol", lambda ticker: symbol)
-    monkeypatch.setattr("backend.api.app.get_recent_adj_closes", lambda symbol_id, limit: rows)
+    monkeypatch.setattr("backend.api.app.get_recent_adjusted_close_series", lambda symbol_id, limit: {"prices": rows, "warnings": [], "excluded_return_dates": [], "not_comparable_window": False, "ticker": rows[0].get('ticker','T') if rows else 'T'})
 
     resp = client.get("/forecast/RELIANCE.NS")
     assert resp.status_code == 400
@@ -450,7 +525,7 @@ def test_forecast_ticker_case_normalized(client, monkeypatch):
         return symbol
 
     monkeypatch.setattr("backend.api.app.get_symbol", fake_get_symbol)
-    monkeypatch.setattr("backend.api.app.get_recent_adj_closes", lambda symbol_id, limit: rows)
+    monkeypatch.setattr("backend.api.app.get_recent_adjusted_close_series", lambda symbol_id, limit: {"prices": rows, "warnings": [], "excluded_return_dates": [], "not_comparable_window": False, "ticker": rows[0].get('ticker','T') if rows else 'T'})
     resp = client.get("/forecast/reliance.ns?days=5&sims=1000&mu=0&seed=1")
     assert resp.status_code == 200
     assert seen["ticker"] == "RELIANCE.NS"
@@ -477,6 +552,8 @@ def test_live_db_symbols_and_prices_smoke():
         assert len(body["symbols"]) >= 1
         first = body["symbols"][0]["ticker"]
         prices = client.get(f"/prices/{first}?start=2024-01-01&end=2024-01-31")
+        if prices.status_code == 503 and "python -m backend.db.migrate" in prices.json().get("detail", ""):
+            pytest.skip("price_events table missing/empty; run python -m backend.db.migrate")
         assert prices.status_code == 200
         pbody = prices.json()
         assert pbody["ticker"] == first

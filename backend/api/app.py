@@ -22,8 +22,10 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from backend.api.db import (
     DatabaseUnavailableError,
+    PriceEventsNotReadyError,
     check_db,
     get_prices,
+    get_recent_adjusted_close_series,
     get_recent_adj_closes,
     get_symbol,
     list_symbols,
@@ -91,6 +93,7 @@ class SymbolOut(BaseModel):
     market: str
     currency: str
     name: str | None = None
+    instrument_type: Literal["stock", "index"] = "stock"
 
 
 class SymbolsResponse(BaseModel):
@@ -175,6 +178,8 @@ class ForecastAssumptions(BaseModel):
     price_field: str = "adj_close"
     volatility: str = "annualized sample stdev of trailing 252 daily log adj_close returns (ddof=1)"
     drift: str = "annualized GBM drift input mu (default 0.0)"
+    warnings: list[str] | None = None
+    excluded_return_dates: list[str] | None = None
 
 
 class ForecastResponse(BaseModel):
@@ -221,6 +226,10 @@ def index() -> FileResponse:
 
 
 def _db_http_error(exc: DatabaseUnavailableError) -> HTTPException:
+    return HTTPException(status_code=503, detail=str(exc))
+
+
+def _price_events_http_error(exc: PriceEventsNotReadyError) -> HTTPException:
     return HTTPException(status_code=503, detail=str(exc))
 
 
@@ -290,6 +299,8 @@ def prices(
 
     try:
         rows = get_prices(int(symbol["id"]), start=start_date, end=end_date)
+    except PriceEventsNotReadyError as exc:
+        raise _price_events_http_error(exc) from exc
     except DatabaseUnavailableError as exc:
         raise _db_http_error(exc) from exc
 
@@ -314,9 +325,17 @@ def forecast(
     model: Literal["gbm", "garch"] = Query(default="gbm", description="Simulation model"),
 ) -> ForecastResponse:
     symbol = _get_symbol_or_404(ticker)
+    if symbol.get("instrument_type") == "index":
+        raise HTTPException(
+            status_code=400,
+            detail=f"Forecasts are only available for stocks; {symbol['ticker']} is an index, not a stock.",
+        )
 
     try:
-        recent = get_recent_adj_closes(int(symbol["id"]), MIN_PRICES)
+        recent_series = get_recent_adjusted_close_series(int(symbol["id"]), MIN_PRICES)
+        recent = recent_series["prices"]
+    except PriceEventsNotReadyError as exc:
+        raise _price_events_http_error(exc) from exc
     except DatabaseUnavailableError as exc:
         raise _db_http_error(exc) from exc
 
@@ -331,6 +350,9 @@ def forecast(
         )
 
     adj_closes = [float(row["adj_close"]) for row in recent]
+    dates = [str(row["date"]) for row in recent]
+    excluded_return_dates = list(recent_series.get("excluded_return_dates", []))
+    price_event_warnings = list(recent_series.get("warnings", []))
     last_data_date = str(recent[-1]["date"])
     s0 = adj_closes[-1]
 
@@ -342,7 +364,7 @@ def forecast(
 
     try:
         if model == "garch":
-            garch = garch_params_from_adj_closes(adj_closes, mu=float(mu))
+            garch = garch_params_from_adj_closes(adj_closes, mu=float(mu), dates=dates, excluded_return_end_dates=excluded_return_dates)
             sigma = float(garch["sigma_annual_from_v0"])
             engine_payload = run_garch_engine(
                 s0=s0,
@@ -357,6 +379,8 @@ def forecast(
                 timeout_seconds=ENGINE_TIMEOUT_SECONDS,
             )
             assumptions_note = GARCH_ASSUMPTIONS_NOTE
+            if excluded_return_dates:
+                assumptions_note += " One or more return observations were excluded from the trailing window due to a documented price event (for example a demerger/non-comparable date); see warnings."
             garch_persistence = float(garch["alpha"]) + float(garch["beta"])
             near_gbm_note = (
                 GARCH_NEAR_GBM_NOTE
@@ -366,8 +390,10 @@ def forecast(
             assumptions = ForecastAssumptions(
                 note=assumptions_note,
                 garch_near_gbm_note=near_gbm_note,
-                volatility="GARCH(1,1) conditional variance from variance-target Gaussian QMLE on trailing 252 daily log adj_close returns",
+                volatility="GARCH(1,1) conditional variance from variance-target Gaussian QMLE on trailing 252 daily log adj_close returns (after any documented return exclusions)",
                 drift="annualized drift input mu (default 0.0); GARCH mean uses mu*dt - 0.5*h_t",
+                warnings=price_event_warnings or None,
+                excluded_return_dates=excluded_return_dates or None,
             )
             inputs = ForecastInputs(
                 s0=s0,
@@ -388,7 +414,7 @@ def forecast(
                 garch_method=str(garch["method"]),
             )
         else:
-            sigma = annualized_sigma_from_adj_closes(adj_closes)
+            sigma = annualized_sigma_from_adj_closes(adj_closes, dates=dates, excluded_return_end_dates=excluded_return_dates)
             engine_payload = run_gbm_engine(
                 s0=s0,
                 mu=float(mu),
@@ -398,7 +424,14 @@ def forecast(
                 seed=int(seed),
                 timeout_seconds=ENGINE_TIMEOUT_SECONDS,
             )
-            assumptions = ForecastAssumptions(note=GBM_ASSUMPTIONS_NOTE)
+            note = GBM_ASSUMPTIONS_NOTE
+            if excluded_return_dates:
+                note += " One or more return observations were excluded from the trailing window due to a documented price event (for example a demerger/non-comparable date); see warnings."
+            assumptions = ForecastAssumptions(
+                note=note,
+                warnings=price_event_warnings or None,
+                excluded_return_dates=excluded_return_dates or None,
+            )
             inputs = ForecastInputs(
                 s0=s0,
                 sigma_annual=sigma,

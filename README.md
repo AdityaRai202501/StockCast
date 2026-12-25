@@ -65,19 +65,24 @@ docker compose up -d
 # 4. Apply the schema (idempotent)
 docker compose exec -T db psql -U postgres -d stocks < db/schema.sql
 
-# 5. Ingest 5 years of history for the 10 configured NSE stocks
+# 5. Apply additive migrations / seed price-event metadata (idempotent)
+.venv/bin/python -m backend.db.migrate
+
+# 6. Ingest 5 years of history for the 10 configured NSE stocks
 .venv/bin/python scripts/ingest_nse.py --config backend/config/nse_stocks_backfill_2021_2024.json
 .venv/bin/python scripts/ingest_nse.py
 
-# 6. Run the API and dashboard (engines build at startup)
+# 7. Run the API and dashboard (engines build at startup)
 .venv/bin/python -m uvicorn backend.api.app:app --host 127.0.0.1 --port 8000
 # Open http://127.0.0.1:8000
 
-# 7. Tests
+# 8. Tests
 .venv/bin/python -m pytest -q
 ```
 
-What to expect: step 5 fetches from Yahoo Finance via `yfinance` (internet required) and caches CSVs in `data/`; running both configs yields 10 stocks × 1,235 trading days = 12,350 rows covering `2021-12-01` to `2026-11-30`. Re-running ingest updates in place (`ON CONFLICT DO UPDATE`) without duplicates. Pytest has 17 tests: with the local database available, 17 passed, 1 warning (upstream Starlette deprecation); the live-DB smoke test skips if the database is unreachable or empty.
+What to expect: step 5 fetches from Yahoo Finance via `yfinance` (internet required) and caches CSVs in `data/`; running both configs yields 10 stocks × 1,235 trading days = 12,350 rows covering `2021-12-01` to `2026-11-30`. Re-running ingest updates in place (`ON CONFLICT DO UPDATE`) without duplicates. Pytest has 23 tests: with the local database available, 23 passed, 1 warning (upstream Starlette deprecation); the live-DB smoke test skips if the database is unreachable or empty.
+
+Stage 1 screener expansion (50 official Nifty 50 constituents + `^NSEI` index): source URL, retrieval date, SHA-256 and full per-symbol data-quality report are in `backend/config/nifty50_screener.json` and `STAGE1_DATA_REPORT.md`. Ingest with `.venv/bin/python scripts/ingest_nse.py --config backend/config/nifty50_screener.json`; the original 10 stocks are protected and never re-fetched. Both backtest scripts default to the fixed 10-stock `backend/config/backtest_universe_nse10.json` and never pick up expansion symbols.
 
 Optional verification and backtest reproducers: `.venv/bin/python scripts/verify_gbm.py`, `scripts/verify_garch.py`, `scripts/backtest_gbm.py`, `scripts/backtest_garch.py`.
 

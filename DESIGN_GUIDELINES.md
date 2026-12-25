@@ -604,7 +604,7 @@ The approved frontend architecture remains:
 
 ### Implementation note (current)
 
-The current implementation serves `frontend/` via FastAPI static mount (`/static`) and index route (`/`); project root, `.env` and docs are not exposed. Assets use `?v=4` cache-busting to avoid stale cached JS/CSS. Design updates must not expose sensitive files or change backend API behavior.
+The current implementation serves `frontend/` via FastAPI static mount (`/static`) and index route (`/`); project root, `.env` and docs are not exposed. Assets use `?v=5` cache-busting to avoid stale cached JS/CSS. Design updates must not expose sensitive files or change backend API behavior.
 
 ---
 
@@ -667,7 +667,7 @@ Phases 1–4 below are implemented in `frontend/`; Phase 5 checks were run on th
 ### Phase 5 — Responsive/accessibility QA (done locally)
 
 - Desktop/tablet/mobile layouts and keyboard focus checked in a local browser.
-- 404/422/503/network/empty/stale-request behavior preserved; `.venv/bin/python -m pytest -q` → 17 passed (1 upstream Starlette deprecation warning).
+- 404/422/503/network/empty/stale-request behavior preserved; `.venv/bin/python -m pytest -q` → 23 passed (1 upstream Starlette deprecation warning).
 
 ---
 
