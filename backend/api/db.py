@@ -251,3 +251,165 @@ def get_recent_adjusted_close_series(symbol_id: int, limit: int) -> dict[str, An
         "excluded_return_dates": excluded,
         "not_comparable_window": bool(applied["not_comparable_window"]),
     }
+
+
+
+def get_all_price_events() -> list[Any]:
+    """Load additive price events using shared loader (fails if missing/empty)."""
+    try:
+        with connect() as conn:
+            return load_price_events(conn)
+    except PriceEventsUnavailableError as exc:
+        raise PriceEventsNotReadyError(str(exc)) from None
+    except Exception as exc:  # noqa: BLE001
+        raise _db_error(exc) from None
+
+
+def list_stock_symbols() -> list[dict[str, Any]]:
+    try:
+        with connect() as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    """
+                    SELECT id, ticker, exchange, currency, name, instrument_type
+                    FROM symbols
+                    WHERE instrument_type = 'stock'
+                    ORDER BY ticker
+                    """
+                )
+                rows = cur.fetchall()
+    except Exception as exc:  # noqa: BLE001
+        raise _db_error(exc) from None
+    return [
+        {"id": int(r[0]), "ticker": str(r[1]), "exchange": str(r[2]), "currency": str(r[3]), "name": r[4], "instrument_type": str(r[5])}
+        for r in rows
+    ]
+
+
+def get_screener_metrics() -> list[dict[str, Any]]:
+    try:
+        with connect() as conn:
+            with conn.cursor() as cur:
+                cur.execute("SELECT to_regclass('public.screener_metrics')")
+                exists = cur.fetchone()[0]
+                if exists is None:
+                    raise DatabaseUnavailableError(
+                        "screener_metrics table is missing; run `python -m backend.db.migrate` and compute metrics"
+                    )
+                cur.execute(
+                    """
+                    SELECT ticker, exchange, currency, as_of_date, computed_at,
+                           return_1m_pct, return_1m_start, return_1m_reason,
+                           return_1y_pct, return_1y_start, return_1y_reason,
+                           return_5y_pct, return_5y_start, return_5y_reason,
+                           volatility_ann_pct, volatility_reason, volatility_note,
+                           max_drawdown_1y_pct, max_drawdown_start, max_drawdown_reason,
+                           beta_nifty50, beta_reason, beta_note,
+                           var_95_20d_pct, cvar_95_20d_pct, var_95_20d, cvar_95_20d,
+                           var_cvar_reason, var_cvar_note
+                    FROM screener_metrics
+                    ORDER BY ticker
+                    """
+                )
+                rows = cur.fetchall()
+    except DatabaseUnavailableError:
+        raise
+    except Exception as exc:  # noqa: BLE001
+        raise _db_error(exc) from None
+
+    def iso(v: Any) -> str | None:
+        return v.isoformat() if hasattr(v, "isoformat") else (str(v) if v is not None else None)
+
+    out = []
+    for r in rows:
+        out.append(
+            {
+                "ticker": r[0],
+                "exchange": r[1],
+                "currency": r[2],
+                "as_of_date": iso(r[3]),
+                "computed_at": iso(r[4]),
+                "return_1m": {"value": r[5], "start_date": iso(r[6]), "reason": r[7]},
+                "return_1y": {"value": r[8], "start_date": iso(r[9]), "reason": r[10]},
+                "return_5y": {"value": r[11], "start_date": iso(r[12]), "reason": r[13]},
+                "volatility_ann": {"value": r[14], "reason": r[15], "note": r[16]},
+                "max_drawdown_1y": {"value": r[17], "start_date": iso(r[18]), "reason": r[19]},
+                "beta_nifty50": {"value": r[20], "reason": r[21], "note": r[22]},
+                "var_cvar_95_20d_gbm": {
+                    "var_pct": r[23],
+                    "cvar_pct": r[24],
+                    "var": r[25],
+                    "cvar": r[26],
+                    "reason": r[27],
+                    "note": r[28],
+                    "model": "gbm",
+                    "days": 20,
+                    "sims": 10000,
+                    "seed": 42,
+                    "mu": 0.0,
+                },
+            }
+        )
+    return out
+
+
+def upsert_screener_metrics(rows: list[dict[str, Any]]) -> None:
+    sql = """
+        INSERT INTO screener_metrics (
+            ticker, exchange, currency, as_of_date, computed_at,
+            return_1m_pct, return_1m_start, return_1m_reason,
+            return_1y_pct, return_1y_start, return_1y_reason,
+            return_5y_pct, return_5y_start, return_5y_reason,
+            volatility_ann_pct, volatility_reason, volatility_note,
+            max_drawdown_1y_pct, max_drawdown_start, max_drawdown_reason,
+            beta_nifty50, beta_reason, beta_note,
+            var_95_20d_pct, cvar_95_20d_pct, var_95_20d, cvar_95_20d,
+            var_cvar_reason, var_cvar_note
+        ) VALUES (
+            %(ticker)s, %(exchange)s, %(currency)s, %(as_of_date)s, NOW(),
+            %(return_1m_pct)s, %(return_1m_start)s, %(return_1m_reason)s,
+            %(return_1y_pct)s, %(return_1y_start)s, %(return_1y_reason)s,
+            %(return_5y_pct)s, %(return_5y_start)s, %(return_5y_reason)s,
+            %(volatility_ann_pct)s, %(volatility_reason)s, %(volatility_note)s,
+            %(max_drawdown_1y_pct)s, %(max_drawdown_start)s, %(max_drawdown_reason)s,
+            %(beta_nifty50)s, %(beta_reason)s, %(beta_note)s,
+            %(var_95_20d_pct)s, %(cvar_95_20d_pct)s, %(var_95_20d)s, %(cvar_95_20d)s,
+            %(var_cvar_reason)s, %(var_cvar_note)s
+        )
+        ON CONFLICT (ticker) DO UPDATE SET
+            exchange = EXCLUDED.exchange,
+            currency = EXCLUDED.currency,
+            as_of_date = EXCLUDED.as_of_date,
+            computed_at = NOW(),
+            return_1m_pct = EXCLUDED.return_1m_pct,
+            return_1m_start = EXCLUDED.return_1m_start,
+            return_1m_reason = EXCLUDED.return_1m_reason,
+            return_1y_pct = EXCLUDED.return_1y_pct,
+            return_1y_start = EXCLUDED.return_1y_start,
+            return_1y_reason = EXCLUDED.return_1y_reason,
+            return_5y_pct = EXCLUDED.return_5y_pct,
+            return_5y_start = EXCLUDED.return_5y_start,
+            return_5y_reason = EXCLUDED.return_5y_reason,
+            volatility_ann_pct = EXCLUDED.volatility_ann_pct,
+            volatility_reason = EXCLUDED.volatility_reason,
+            volatility_note = EXCLUDED.volatility_note,
+            max_drawdown_1y_pct = EXCLUDED.max_drawdown_1y_pct,
+            max_drawdown_start = EXCLUDED.max_drawdown_start,
+            max_drawdown_reason = EXCLUDED.max_drawdown_reason,
+            beta_nifty50 = EXCLUDED.beta_nifty50,
+            beta_reason = EXCLUDED.beta_reason,
+            beta_note = EXCLUDED.beta_note,
+            var_95_20d_pct = EXCLUDED.var_95_20d_pct,
+            cvar_95_20d_pct = EXCLUDED.cvar_95_20d_pct,
+            var_95_20d = EXCLUDED.var_95_20d,
+            cvar_95_20d = EXCLUDED.cvar_95_20d,
+            var_cvar_reason = EXCLUDED.var_cvar_reason,
+            var_cvar_note = EXCLUDED.var_cvar_note
+    """
+    try:
+        with connect() as conn:
+            with conn.cursor() as cur:
+                cur.executemany(sql, rows)
+            conn.commit()
+    except Exception as exc:  # noqa: BLE001
+        raise _db_error(exc) from None

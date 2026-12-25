@@ -87,3 +87,37 @@ CREATE TABLE IF NOT EXISTS price_events (
     created_at  TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     UNIQUE (ticker, event_date, type, action)
 );
+
+-- Stage 2 screener: computed per-stock metrics with as-of date.
+-- Safe to rerun (upsert by ticker); never modifies daily_prices or backtests.
+CREATE TABLE IF NOT EXISTS screener_metrics (
+    ticker              TEXT PRIMARY KEY,
+    exchange            TEXT NOT NULL,
+    currency            TEXT NOT NULL,
+    as_of_date          DATE NOT NULL,
+    computed_at         TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    return_1m_pct       DOUBLE PRECISION,
+    return_1m_start     DATE,
+    return_1m_reason    TEXT,
+    return_1y_pct       DOUBLE PRECISION,
+    return_1y_start     DATE,
+    return_1y_reason    TEXT,
+    return_5y_pct       DOUBLE PRECISION,
+    return_5y_start     DATE,
+    return_5y_reason    TEXT,
+    volatility_ann_pct  DOUBLE PRECISION,
+    volatility_reason   TEXT,
+    volatility_note     TEXT,
+    max_drawdown_1y_pct DOUBLE PRECISION,
+    max_drawdown_start  DATE,
+    max_drawdown_reason TEXT,
+    beta_nifty50        DOUBLE PRECISION,
+    beta_reason         TEXT,
+    beta_note           TEXT,
+    var_95_20d_pct      DOUBLE PRECISION,
+    cvar_95_20d_pct     DOUBLE PRECISION,
+    var_95_20d          DOUBLE PRECISION,
+    cvar_95_20d         DOUBLE PRECISION,
+    var_cvar_reason     TEXT,
+    var_cvar_note       TEXT
+);

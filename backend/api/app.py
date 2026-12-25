@@ -5,6 +5,7 @@ Endpoints:
 - GET /symbols
 - GET /prices/{ticker}
 - GET /forecast/{ticker}
+- GET /screener
 """
 
 from __future__ import annotations
@@ -27,6 +28,7 @@ from backend.api.db import (
     get_prices,
     get_recent_adjusted_close_series,
     get_recent_adj_closes,
+    get_screener_metrics,
     get_symbol,
     list_symbols,
 )
@@ -466,3 +468,14 @@ def forecast(
         summary=ForecastSummary(**summary_payload),
         assumptions=assumptions,
     )
+
+
+@app.get("/screener")
+def screener() -> dict[str, Any]:
+    try:
+        rows = get_screener_metrics()
+    except DatabaseUnavailableError as exc:
+        raise _db_http_error(exc) from exc
+    except PriceEventsNotReadyError as exc:
+        raise _price_events_http_error(exc) from exc
+    return {"metrics": rows}
