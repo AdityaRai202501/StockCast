@@ -303,6 +303,8 @@ The dashboard should follow this hierarchy (top to bottom):
 | Forecast fan chart | Simulated range chart panel (`/forecast/{ticker}`) |
 | Supporting statistics | Plain-language summary + details list + 95% VaR/CVaR model-estimate rows |
 | Model assumptions | Data-age warning + assumptions box |
+| Stock summary (selected ticker) | Selected-ticker label/value rows below configuration, auto-shown on ticker selection (no forecast click) |
+| Screener | Lower section: filters + sortable table of all 50 stocks/8 metrics; row click selects ticker and scrolls to summary |
 | Backtest/validation | Static backtest context card/text |
 
 Items not currently implemented as full UI components (e.g., dedicated market/exchange selector, full navigation) are **design requirements / future enhancements** and must not be assumed present.
@@ -340,7 +342,8 @@ Selection and status must never depend on colour alone. Use text, border weight,
 | Assumptions section | Explain model/input assumptions | Text panel/subpanel with clear heading and muted body text | Model name, volatility/drift assumptions, seed, last available price, data-age context | Must update with selected model/response; visible without scrolling past chart on desktop when possible |
 | Data-age warnings | Flag stale/non-live data | Warning banner/panel using `Warning` semantic styling and icon/marker | Last available data date and age in days; forecast starts from last available price | Warning icon/label required (not color only); visible near assumptions/summary |
 | Backtest validation section | Historical calibration context | Structured panel with source/date and metrics table/list | Existing GBM backtest metrics + GARCH note; historical calibration only | Include source (`RESULTS.md`/`GARCH_RESULTS.md`) and run date |
-| Loading indicators | Show in-progress work | Subtle spinner/skeleton/text status; calm motion only | Loading symbols/prices/forecast | Must not block unrelated UI unnecessarily; stale responses ignored |
+| Screener metrics (selected ticker) | Show pre-computed per-stock statistics | Structured label/value rows with tabular mono numerals; muted italic "Not available" for null values; readable notes block plus `title` tooltips | `GET /screener` cached once; 1M/1Y/5Y calendar returns with actual start date, 252d annualized volatility, fixed 1Y max drawdown, beta vs Nifty 50, 20d 95% GBM VaR/CVaR (% of S0 and absolute estimated loss) | Never show a partial number as complete; reasons/notes always readable, not tooltip-only; no red/green good-bad colouring |
+| Loading indicators | Show in-progress work | Subtle spinner/skeleton/text status; calm motion only | Loading symbols/prices/forecast/screener | Must not block unrelated UI unnecessarily; stale responses ignored |
 | Error and empty states | Explain missing/unavailable data | Clear message block with semantic icon/marker and next-step text | 404/422/503/network/empty cases | Never blame user harshly; keep factual and actionable |
 
 ### 8.2 Control behavior rules
@@ -598,13 +601,13 @@ The approved frontend architecture remains:
 - Continue using safe rendering practices for API-provided data, including `textContent`.
 - Do not use `innerHTML` for API-provided values.
 - Keep API contracts unchanged.
-- Preserve existing endpoints and data flow used by the dashboard (`/health`, `/symbols`, `/prices/{ticker}`, `/forecast/{ticker}`).
+- Preserve existing endpoints and data flow used by the dashboard (`/health`, `/symbols`, `/prices/{ticker}`, `/forecast/{ticker}`, `/screener`).
 - Keep Chart.js vendored locally (no CDN dependency requirement for core chart runtime).
 - Self-host fonts and document versions/licences (done: `frontend/vendor/fonts/FONTS_VERSION.txt`).
 
 ### Implementation note (current)
 
-The current implementation serves `frontend/` via FastAPI static mount (`/static`) and index route (`/`); project root, `.env` and docs are not exposed. Assets use `?v=5` cache-busting to avoid stale cached JS/CSS. Design updates must not expose sensitive files or change backend API behavior.
+The current implementation serves `frontend/` via FastAPI static mount (`/static`) and index route (`/`); project root, `.env` and docs are not exposed. Assets use `?v=6` cache-busting to avoid stale cached JS/CSS. Design updates must not expose sensitive files or change backend API behavior.
 
 ---
 
@@ -676,7 +679,7 @@ Phases 1–4 below are implemented in `frontend/`; Phase 5 checks were run on th
 - **Dark theme (future secondary):** deep brown-charcoal backgrounds, warm off-white text, muted stone borders, softened mineral-blue accents; designed independently (not inverted).
 - **Market/exchange selector:** add when multi-market UX/data flow is ready (currently not a separate control).
 - **Masthead navigation:** only if real destinations exist (avoid placeholder nav).
-- **Additional metrics:** beta or other stats only when computed by backend and documented; no decorative metrics. VaR and CVaR are implemented as model estimates (documented in `PROJECT_CONTEXT.md`, `RESULTS.md` and `GARCH_RESULTS.md`).
+- **Additional metrics:** beta and other screener stats only when computed by backend and documented; no decorative metrics. Sections 02/08 now show backend-computed beta, returns, volatility, drawdown and model-estimated VaR/CVaR (documented in `docs/frontend-design.md`); VaR and CVaR are model estimates (documented in `PROJECT_CONTEXT.md`, `RESULTS.md` and `GARCH_RESULTS.md`).
 - **Comparison views:** may be considered later, but must preserve chart readability and non-advisory framing.
 - **Font packaging:** done for the current set (`frontend/vendor/fonts/FONTS_VERSION.txt`, OFL licences); future additional subsets must follow the same version/licence record practice.
 - **Design QA checklist:** add visual regression/manual checklist for chart semantics, states, and responsive behavior for future UI changes.

@@ -100,10 +100,15 @@
     return apiGet(path, { signal: opts.signal });
   }
 
+  function getScreener(options) {
+    return apiGet("/screener", options);
+  }
+
   // Expose a small global object for the other plain JS files.
   window.StockCastAPI = {
     getSymbols: getSymbols,
     getPrices: getPrices,
-    getForecast: getForecast
+    getForecast: getForecast,
+    getScreener: getScreener
   };
 })();

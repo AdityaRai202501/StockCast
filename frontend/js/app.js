@@ -40,6 +40,27 @@
   var detailVar95 = document.getElementById("detail-var-95");
   var detailCvar95 = document.getElementById("detail-cvar-95");
 
+  var stockSummarySection = document.getElementById("stock-summary-section");
+  var screenerMeta = document.getElementById("screener-meta");
+  var screenerStatus = document.getElementById("screener-status");
+  var screenerContent = document.getElementById("screener-content");
+  var screenerDetails = document.getElementById("screener-details");
+  var screenerNotesBlock = document.getElementById("screener-notes-block");
+  var screenerNotesList = document.getElementById("screener-notes-list");
+
+  var screenerTableMeta = document.getElementById("screener-table-meta");
+  var screenerTableStatus = document.getElementById("screener-table-status");
+  var screenerTableBody = document.getElementById("screener-table-body");
+  var screenerTableCount = document.getElementById("screener-table-count");
+  var screenerTableNotesBlock = document.getElementById("screener-table-notes-block");
+  var screenerTableNotes = document.getElementById("screener-table-notes");
+  var screenerFilterTicker = document.getElementById("screener-filter-ticker");
+  var screenerFilterVol = document.getElementById("screener-filter-vol");
+  var screenerFilterBeta = document.getElementById("screener-filter-beta");
+  var screenerFilterRet1y = document.getElementById("screener-filter-ret1y");
+  var screenerClearFiltersBtn = document.getElementById("screener-clear-filters");
+  var screenerSortButtons = Array.prototype.slice.call(document.querySelectorAll(".screener-sort-btn"));
+
   // Charts
   var priceChart = chartsLib.createPriceChart(document.getElementById("prices-chart"));
   var forecastChart = chartsLib.createForecastChart(document.getElementById("forecast-chart"));
@@ -51,7 +72,11 @@
     pricesRequestId: 0,
     forecastRequestId: 0,
     pricesController: null,
-    forecastController: null
+    forecastController: null,
+    screenerRows: null,
+    screenerLoaded: false,
+    screenerSortKey: "ticker",
+    screenerSortDir: "asc"
   };
 
   function setText(element, text) {
@@ -74,8 +99,12 @@
     }
   }
 
+  function isFiniteNumber(value) {
+    return typeof value === "number" && isFinite(value);
+  }
+
   function formatNumber(value, digits) {
-    if (typeof value !== "number" || !isFinite(value)) {
+    if (!isFiniteNumber(value)) {
       return "-";
     }
     return value.toLocaleString(undefined, {
@@ -452,10 +481,544 @@
     );
   }
 
+  function appendScreenerRow(label, valueText, hintText, reasonText, unavailable) {
+    var row = document.createElement("div");
+    row.className = "details-row screener-row";
+
+    var dt = document.createElement("dt");
+    var labelSpan = document.createElement("span");
+    labelSpan.textContent = label;
+    dt.appendChild(labelSpan);
+    if (hintText) {
+      var hint = document.createElement("span");
+      hint.className = "screener-row-hint";
+      hint.textContent = hintText;
+      dt.appendChild(document.createTextNode(" "));
+      dt.appendChild(hint);
+    }
+
+    var dd = document.createElement("dd");
+    dd.className = "value-mono" + (unavailable ? " screener-unavailable" : "");
+    dd.textContent = valueText;
+    if (reasonText) {
+      dt.title = reasonText;
+      dd.title = reasonText;
+    }
+
+    row.appendChild(dt);
+    row.appendChild(dd);
+    screenerDetails.appendChild(row);
+  }
+
+  function appendScreenerNote(label, text) {
+    var li = document.createElement("li");
+    var strong = document.createElement("strong");
+    strong.textContent = label + ": ";
+    li.appendChild(strong);
+    li.appendChild(document.createTextNode(text));
+    screenerNotesList.appendChild(li);
+  }
+
+  function hideStockSummary() {
+    if (stockSummarySection) {
+      stockSummarySection.hidden = true;
+    }
+  }
+
+  function showStockSummary() {
+    if (stockSummarySection) {
+      stockSummarySection.hidden = false;
+    }
+  }
+
+  function resetScreenerView() {
+    var ticker = selectedTicker();
+    setText(screenerMeta, ticker ? ticker + " | metrics unavailable" : "No ticker selected");
+    screenerContent.hidden = true;
+    setText(screenerDetails, "");
+    setText(screenerNotesList, "");
+    screenerNotesBlock.hidden = true;
+  }
+
+  function renderScreener() {
+    var ticker = selectedTicker();
+    if (!ticker) {
+      hideStockSummary();
+      resetScreenerView();
+      clearStatus(screenerStatus);
+      renderScreenerTable();
+      return;
+    }
+
+    showStockSummary();
+
+    if (!state.screenerLoaded || !Array.isArray(state.screenerRows)) {
+      resetScreenerView();
+      setText(screenerMeta, ticker + " | loading metrics");
+      return;
+    }
+
+    var match = null;
+    state.screenerRows.forEach(function (row) {
+      if (row.ticker === ticker) {
+        match = row;
+      }
+    });
+    setText(screenerDetails, "");
+    setText(screenerNotesList, "");
+    screenerNotesBlock.hidden = true;
+
+    if (!match) {
+      setText(screenerMeta, ticker + " | no screener row");
+      screenerContent.hidden = true;
+      setStatus(screenerStatus, "No pre-computed screener metrics found for " + ticker + ".", "error");
+      renderScreenerTable();
+      return;
+    }
+
+    setText(screenerMeta, ticker + " | as of " + (match.as_of_date || "date unavailable"));
+    screenerContent.hidden = false;
+    clearStatus(screenerStatus);
+
+    var noteEntries = [];
+
+    function addReturn(label, ret) {
+      ret = ret || {};
+      var hasValue = isFiniteNumber(ret.value);
+      var hint = hasValue && ret.start_date ? "from " + ret.start_date : "";
+      appendScreenerRow(
+        label,
+        hasValue ? formatNumber(ret.value, 2) + "%" : "Not available",
+        hint,
+        ret.reason,
+        !hasValue
+      );
+      if (ret.reason) {
+        noteEntries.push([label + " not available", ret.reason]);
+      }
+    }
+
+    addReturn("1M return", match.return_1m);
+    addReturn("1Y return", match.return_1y);
+    addReturn("5Y return", match.return_5y);
+
+    var vol = match.volatility_ann || {};
+    var volHas = isFiniteNumber(vol.value);
+    appendScreenerRow(
+      "Annualized volatility (252d)",
+      volHas ? formatNumber(vol.value, 2) + "%" : "Not available",
+      "",
+      vol.reason,
+      !volHas
+    );
+    if (vol.reason) {
+      noteEntries.push(["Volatility not available", vol.reason]);
+    }
+    if (vol.note) {
+      noteEntries.push(["Volatility event note", vol.note]);
+    }
+
+    var drawdown = match.max_drawdown_1y || {};
+    var ddHas = isFiniteNumber(drawdown.value);
+    appendScreenerRow(
+      "1Y max drawdown",
+      ddHas ? formatNumber(drawdown.value, 2) + "%" : "Not available",
+      ddHas && drawdown.start_date ? "from " + drawdown.start_date : "",
+      drawdown.reason,
+      !ddHas
+    );
+    if (drawdown.reason) {
+      noteEntries.push(["1Y max drawdown not available", drawdown.reason]);
+    }
+
+    var beta = match.beta_nifty50 || {};
+    var betaHas = isFiniteNumber(beta.value);
+    appendScreenerRow(
+      "Beta vs Nifty 50 (252d)",
+      betaHas ? formatNumber(beta.value, 3) : "Not available",
+      "",
+      beta.reason,
+      !betaHas
+    );
+    if (beta.reason) {
+      noteEntries.push(["Beta not available", beta.reason]);
+    }
+    if (beta.note) {
+      noteEntries.push(["Beta event note", beta.note]);
+    }
+
+    var vc = match.var_cvar_95_20d_gbm || {};
+    var currency = match.currency ? String(match.currency) + " " : "";
+    function amountHint(amount) {
+      return isFiniteNumber(amount) ? currency + formatNumber(amount, 2) + " estimated loss" : "";
+    }
+    var varMetric = screenerMetric(match, "var_95_20d_pct");
+    var varHas = isFiniteNumber(varMetric.value);
+    appendScreenerRow(
+      "20d 95% VaR (GBM estimate)",
+      varHas ? formatNumber(varMetric.value, 2) + "% of S0" : "Not available",
+      varHas ? amountHint(vc.var) : "",
+      varMetric.reason || vc.reason,
+      !varHas
+    );
+    var cvarMetric = screenerMetric(match, "cvar_95_20d_pct");
+    var cvarHas = isFiniteNumber(cvarMetric.value);
+    appendScreenerRow(
+      "20d 95% CVaR (GBM estimate)",
+      cvarHas ? formatNumber(cvarMetric.value, 2) + "% of S0" : "Not available",
+      cvarHas ? amountHint(vc.cvar) : "",
+      cvarMetric.reason || vc.reason,
+      !cvarHas
+    );
+    if (vc.reason) {
+      noteEntries.push(["VaR/CVaR not available", vc.reason]);
+    }
+    if (vc.note) {
+      noteEntries.push(["VaR/CVaR event note", vc.note]);
+    }
+
+    if (noteEntries.length > 0) {
+      noteEntries.forEach(function (entry) {
+        appendScreenerNote(entry[0], entry[1]);
+      });
+      screenerNotesBlock.hidden = false;
+    }
+    renderScreenerTable();
+  }
+
+  function metricValue(metric) {
+    if (!metric || !isFiniteNumber(metric.value)) {
+      return null;
+    }
+    return metric.value;
+  }
+
+  function metricReason(metric) {
+    if (metric && typeof metric.reason === "string" && metric.reason) {
+      return metric.reason;
+    }
+    return "";
+  }
+
+  function screenerMetric(row, key) {
+    if (!row) return {};
+    if (key === "return_1m" || key === "return_1y" || key === "return_5y" ||
+        key === "volatility_ann" || key === "max_drawdown_1y" || key === "beta_nifty50") {
+      return row[key] || {};
+    }
+    var vc = row.var_cvar_95_20d_gbm || {};
+    if (key === "var_95_20d_pct") {
+      return { value: vc.var_pct, reason: vc.reason, note: vc.note };
+    }
+    if (key === "cvar_95_20d_pct") {
+      return { value: vc.cvar_pct, reason: vc.reason, note: vc.note };
+    }
+    return {};
+  }
+
+  function screenerColumnValue(row, key) {
+    if (key === "ticker") {
+      return row.ticker || "";
+    }
+    var m = screenerMetric(row, key);
+    return isFiniteNumber(m.value) ? m.value : null;
+  }
+
+  function screenerColumnReason(row, key) {
+    if (key === "ticker") {
+      return "";
+    }
+    return metricReason(screenerMetric(row, key));
+  }
+
+  function compareScreenerRows(a, b) {
+    var key = state.screenerSortKey;
+    var dir = state.screenerSortDir === "desc" ? -1 : 1;
+    var av = screenerColumnValue(a, key);
+    var bv = screenerColumnValue(b, key);
+    if (key === "ticker") {
+      var at = String(av).toUpperCase();
+      var bt = String(bv).toUpperCase();
+      if (at < bt) return -1 * dir;
+      if (at > bt) return 1 * dir;
+      return 0;
+    }
+    var aMissing = !isFiniteNumber(av);
+    var bMissing = !isFiniteNumber(bv);
+    if (aMissing && bMissing) {
+      return String(a.ticker || "").localeCompare(String(b.ticker || ""));
+    }
+    if (aMissing) return 1;
+    if (bMissing) return -1;
+    if (av < bv) return -1 * dir;
+    if (av > bv) return 1 * dir;
+    return String(a.ticker || "").localeCompare(String(b.ticker || ""));
+  }
+
+  function updateSortButtons() {
+    screenerSortButtons.forEach(function (btn) {
+      var key = btn.getAttribute("data-sort-key");
+      var th = btn.parentNode;
+      var indicator = btn.querySelector(".sort-indicator");
+      var active = key === state.screenerSortKey;
+      if (th && th.setAttribute) {
+        th.setAttribute("aria-sort", active ? (state.screenerSortDir === "desc" ? "descending" : "ascending") : "none");
+      }
+      if (indicator) {
+        indicator.textContent = active ? (state.screenerSortDir === "desc" ? "↓" : "↑") : "↕";
+      }
+    });
+  }
+
+  function parseFilterNumber(input) {
+    if (!input) return null;
+    var raw = String(input.value || "").trim();
+    if (raw === "") return null;
+    var n = Number(raw);
+    return isFinite(n) ? n : null;
+  }
+
+  function makeCell(text, className, title) {
+    var td = document.createElement("td");
+    if (className) td.className = className;
+    td.textContent = text;
+    if (title) td.title = title;
+    return td;
+  }
+
+  function formatMetricCell(value, digits, suffix) {
+    if (!isFiniteNumber(value)) {
+      return { text: "Not available", unavailable: true };
+    }
+    return { text: formatNumber(value, digits) + (suffix || ""), unavailable: false };
+  }
+
+  function addTableNote(list, seen, ticker, label, reason) {
+    if (!reason) return;
+    var key = ticker + "|" + label + "|" + reason;
+    if (seen[key]) return;
+    seen[key] = true;
+    list.push({ ticker: ticker, label: label, reason: reason });
+  }
+
+  function renderScreenerTableNotes(notes) {
+    if (!screenerTableNotes || !screenerTableNotesBlock) return;
+    setText(screenerTableNotes, "");
+    if (!notes.length) {
+      screenerTableNotesBlock.hidden = true;
+      return;
+    }
+
+    var groups = [];
+    var groupMap = {};
+    notes.forEach(function (note) {
+      var key = note.label + "||" + note.reason;
+      if (!groupMap[key]) {
+        groupMap[key] = { label: note.label, reason: note.reason, tickers: [] };
+        groups.push(groupMap[key]);
+      }
+      if (groupMap[key].tickers.indexOf(note.ticker) === -1) {
+        groupMap[key].tickers.push(note.ticker);
+      }
+    });
+
+    var details = document.createElement("details");
+    details.className = "screener-notes-details";
+    var summary = document.createElement("summary");
+    summary.className = "screener-notes-summary";
+    summary.textContent = "Unavailable values (" + notes.length + " in current view, " + groups.length + " reason group" + (groups.length === 1 ? "" : "s") + ")";
+    details.appendChild(summary);
+
+    var list = document.createElement("ul");
+    list.className = "note-list screener-grouped-notes";
+    groups.forEach(function (group) {
+      var li = document.createElement("li");
+      var strong = document.createElement("strong");
+      strong.textContent = group.label + ": ";
+      li.appendChild(strong);
+      li.appendChild(document.createTextNode(group.reason));
+      var tickers = document.createElement("div");
+      tickers.className = "screener-note-tickers";
+      tickers.textContent = "Tickers (" + group.tickers.length + "): " + group.tickers.join(", ");
+      li.appendChild(tickers);
+      list.appendChild(li);
+    });
+    details.appendChild(list);
+    screenerTableNotes.appendChild(details);
+    screenerTableNotesBlock.hidden = false;
+  }
+
+  function renderScreenerTable() {
+    if (!screenerTableBody || !screenerTableCount) return;
+    setText(screenerTableBody, "");
+    renderScreenerTableNotes([]);
+    updateSortButtons();
+
+    var rows = Array.isArray(state.screenerRows) ? state.screenerRows.slice() : [];
+    if (!state.screenerLoaded) {
+      setText(screenerTableCount, "Showing 0 of 0 stocks.");
+      if (screenerTableMeta) setText(screenerTableMeta, "Metrics not loaded");
+      return;
+    }
+    if (rows.length === 0) {
+      setText(screenerTableCount, "Showing 0 of 0 stocks.");
+      if (screenerTableMeta) setText(screenerTableMeta, "No stored metrics");
+      return;
+    }
+
+    if (screenerTableMeta) {
+      var asOf = rows[0].as_of_date || "date unavailable";
+      setText(screenerTableMeta, rows.length + " stocks | as of " + asOf);
+    }
+
+    var tickerFilter = screenerFilterTicker ? String(screenerFilterTicker.value || "").trim().toUpperCase() : "";
+    var maxVol = parseFilterNumber(screenerFilterVol);
+    var maxBeta = parseFilterNumber(screenerFilterBeta);
+    var minRet1y = parseFilterNumber(screenerFilterRet1y);
+
+    var total = rows.length;
+    var hiddenUnavailable = 0;
+    var filtered = rows.filter(function (row) {
+      if (tickerFilter && String(row.ticker || "").toUpperCase().indexOf(tickerFilter) === -1) {
+        return false;
+      }
+      var vol = metricValue(row.volatility_ann);
+      if (maxVol !== null) {
+        if (!isFiniteNumber(vol)) { hiddenUnavailable += 1; return false; }
+        if (vol > maxVol) return false;
+      }
+      var beta = metricValue(row.beta_nifty50);
+      if (maxBeta !== null) {
+        if (!isFiniteNumber(beta)) { hiddenUnavailable += 1; return false; }
+        if (beta > maxBeta) return false;
+      }
+      var ret1y = metricValue(row.return_1y);
+      if (minRet1y !== null) {
+        if (!isFiniteNumber(ret1y)) { hiddenUnavailable += 1; return false; }
+        if (ret1y < minRet1y) return false;
+      }
+      return true;
+    });
+
+    filtered.sort(compareScreenerRows);
+
+    var countText = "Showing " + filtered.length + " of " + total + " stocks.";
+    if (hiddenUnavailable > 0) {
+      countText += " " + hiddenUnavailable + " hidden by active numeric filters because the value is unavailable.";
+    }
+    setText(screenerTableCount, countText);
+
+    var notes = [];
+    var seenNotes = {};
+    var selected = selectedTicker();
+
+    filtered.forEach(function (row) {
+      var tr = document.createElement("tr");
+      tr.className = "screener-data-row";
+      tr.tabIndex = 0;
+      tr.setAttribute("data-ticker", row.ticker || "");
+      tr.setAttribute("role", "link");
+      if (selected && row.ticker === selected) {
+        tr.classList.add("is-selected");
+        tr.setAttribute("aria-selected", "true");
+      } else {
+        tr.setAttribute("aria-selected", "false");
+      }
+
+      function activate() {
+        selectTickerFromScreener(row.ticker);
+      }
+      tr.addEventListener("click", activate);
+      tr.addEventListener("keydown", function (event) {
+        if (event.key === "Enter" || event.key === " ") {
+          event.preventDefault();
+          activate();
+        }
+      });
+
+      var tickerTd = document.createElement("td");
+      tickerTd.className = "ticker-col";
+      tickerTd.textContent = row.ticker || "";
+      tr.appendChild(tickerTd);
+
+      function addMetricCell(key, label, digits, suffix) {
+        var value = screenerColumnValue(row, key);
+        var reason = screenerColumnReason(row, key);
+        var fmt = formatMetricCell(value, digits, suffix);
+        var td = makeCell(fmt.text, "num-col" + (fmt.unavailable ? " screener-unavailable" : ""), reason || "");
+        tr.appendChild(td);
+        if (fmt.unavailable) {
+          addTableNote(notes, seenNotes, row.ticker || "", label, reason || "Value unavailable.");
+        } else if (reason) {
+          addTableNote(notes, seenNotes, row.ticker || "", label + " note", reason);
+        }
+      }
+
+      addMetricCell("return_1m", "1M return", 2, "%");
+      addMetricCell("return_1y", "1Y return", 2, "%");
+      addMetricCell("return_5y", "5Y return", 2, "%");
+      addMetricCell("volatility_ann", "Annualized volatility", 2, "%");
+      addMetricCell("max_drawdown_1y", "1Y max drawdown", 2, "%");
+      addMetricCell("beta_nifty50", "Beta vs Nifty 50", 3, "");
+      addMetricCell("var_95_20d_pct", "20d VaR 95%", 2, "%");
+      addMetricCell("cvar_95_20d_pct", "20d CVaR 95%", 2, "%");
+
+      screenerTableBody.appendChild(tr);
+    });
+
+    renderScreenerTableNotes(notes);
+  }
+
+  function selectTickerFromScreener(ticker) {
+    if (!ticker) return;
+    if (tickerSelect.value !== ticker) {
+      tickerSelect.value = ticker;
+      tickerSelect.dispatchEvent(new Event("change", { bubbles: true }));
+    } else {
+      showStockSummary();
+      renderScreener();
+    }
+    if (stockSummarySection) {
+      var reduce = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      stockSummarySection.scrollIntoView({ behavior: reduce ? "auto" : "smooth", block: "start" });
+    }
+  }
+
+  async function loadScreener() {
+    setStatus(screenerStatus, "Loading screener metrics...", "info");
+    if (screenerTableStatus) setStatus(screenerTableStatus, "Loading screener metrics...", "info");
+    try {
+      var data = await api.getScreener();
+      var metrics = Array.isArray(data && data.metrics) ? data.metrics : [];
+      state.screenerRows = metrics;
+      state.screenerLoaded = true;
+      if (metrics.length === 0) {
+        if (selectedTicker()) { showStockSummary(); }
+        resetScreenerView();
+        setStatus(screenerStatus, "No screener metrics stored yet. Run `python -m scripts.compute_screener_metrics`.", "error");
+        if (screenerTableStatus) setStatus(screenerTableStatus, "No screener metrics stored yet. Run `python -m scripts.compute_screener_metrics`.", "error");
+        renderScreenerTable();
+        return;
+      }
+      if (screenerTableStatus) clearStatus(screenerTableStatus);
+      renderScreener();
+      renderScreenerTable();
+    } catch (error) {
+      state.screenerRows = null;
+      state.screenerLoaded = false;
+      if (selectedTicker()) { showStockSummary(); }
+      resetScreenerView();
+      showError(screenerStatus, error, "Loading screener metrics");
+      if (screenerTableStatus) showError(screenerTableStatus, error, "Loading screener metrics");
+      renderScreenerTable();
+    }
+  }
+
   function wireEvents() {
     tickerSelect.addEventListener("change", function () {
       clearForecastView("Ticker changed. Run a forecast to see a summary.");
       clearStatus(forecastStatus);
+      renderScreener();
       loadPricesForSelectedInterval(true, true);
     });
 
@@ -488,14 +1051,49 @@
         runForecast();
       }
     });
+
+    screenerSortButtons.forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        var key = btn.getAttribute("data-sort-key");
+        if (!key) return;
+        if (state.screenerSortKey === key) {
+          state.screenerSortDir = state.screenerSortDir === "asc" ? "desc" : "asc";
+        } else {
+          state.screenerSortKey = key;
+          state.screenerSortDir = key === "ticker" ? "asc" : "desc";
+        }
+        renderScreenerTable();
+      });
+    });
+
+    [screenerFilterTicker, screenerFilterVol, screenerFilterBeta, screenerFilterRet1y].forEach(function (input) {
+      if (!input) return;
+      var handler = function () { renderScreenerTable(); };
+      input.addEventListener("input", handler);
+      input.addEventListener("change", handler);
+    });
+
+    if (screenerClearFiltersBtn) {
+      screenerClearFiltersBtn.addEventListener("click", function () {
+        if (screenerFilterTicker) screenerFilterTicker.value = "";
+        if (screenerFilterVol) screenerFilterVol.value = "";
+        if (screenerFilterBeta) screenerFilterBeta.value = "";
+        if (screenerFilterRet1y) screenerFilterRet1y.value = "";
+        renderScreenerTable();
+      });
+    }
   }
 
   function init() {
     setIntervalButtons(state.selectedInterval);
     clearForecastView("Run a forecast to see a summary.");
     resetPricesView();
+    hideStockSummary();
+    resetScreenerView();
+    renderScreenerTable();
     wireEvents();
     loadSymbols();
+    loadScreener();
   }
 
   init();

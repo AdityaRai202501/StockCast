@@ -82,7 +82,9 @@ Top to bottom:
 3. **02 Historical adjusted close** — adjusted close line chart for selected ticker/interval; metadata pill and status line.
 4. **03 Simulated price range** — forecast fan chart (`p05/p25/p50/p75/p95`), metadata pill, status line, fixed-seed note, neutral "median is a model output, not a target price" note.
 5. **04 Summary and inputs + 05 Model assumptions** — plain-language summary, `S0`/sigma/mu/days/sims/last-data-date list, 95% VaR/CVaR model-estimate rows, data-age warning, API assumptions text, interpretation notes.
-6. **06 Historical backtest and validation context** — static metric cards and source-labeled text from `RESULTS.md` and `GARCH_RESULTS.md`.
+6. **02 Stock summary** (below Configuration, hidden until a ticker is selected) — selected-ticker panel auto-rendered from one cached `GET /screener` call (no forecast run needed), showing as-of date, 1M/1Y/5Y returns (with actual start date), annualized volatility (252d), 1Y max drawdown, beta vs Nifty 50 (252d), and 20d 95% GBM VaR/CVaR estimates (% of S0 and absolute estimated loss). Unavailable metrics display "Not available" (never a partial number), with the API reason in a `title` tooltip and in a readable "Unavailable reasons & event notes" block.
+7. **03–07** — historical chart, simulated range, forecast summary and inputs, model assumptions, and historical backtest/validation context (renumbered; "Summary and inputs" renamed "Forecast summary and inputs").
+8. **08 Screener** — its own lower section with filters (ticker search, max volatility, max beta, min 1Y return) and a table of all 50 stocks/all 8 metrics. Every column sorts; "Not available" always sorts last. A stock with an unavailable value fails an active numeric filter; the count shows how many were hidden for that reason. Clicking/keyboard-activating a row selects that ticker, updates summary/charts, and scrolls to the stock summary. Sticky header and ticker column; horizontal scroll contained to the table. As-of date and unavailable reasons shown.
 
 Dedicated market/exchange selector and full masthead navigation are **not implemented** (future enhancements). The ticker dropdown shows market/currency in each option label.
 
@@ -153,14 +155,22 @@ Static text (source/date labeled in UI):
 - 2026 coverage reported separately: **83.4%** (83.4146%, 410 origins; partial-year sample, not used for tuning)
 - GARCH comparison: GARCH(1,1) did not improve on GBM under the pre-fixed criterion (source: `GARCH_RESULTS.md`, run date 2026-12-22)
 
+## Screener metrics display (implemented 2026-12-25)
+
+- **Source:** one cached `GET /screener` request on page init (`api.getScreener()`); no refetch on ticker changes. The panel shows only the row matching the ticker selector, with `as_of_date` in `#screener-meta`.
+- **Rows:** 1M/1Y/5Y returns (percentage, actual `start_date` as inline hint), annualized volatility (252d), 1Y max drawdown (fixed window, with `start_date`), beta vs Nifty 50 (252d, 3 decimals), 20d 95% VaR and CVaR (GBM model estimates, `% of S0` plus `<currency> <amount> estimated loss`). VaR/CVaR values match the default `/forecast` GBM run (20d, 10,000 sims, seed 42, drift 0).
+- **Unavailable values:** any `null`/non-finite metric renders exactly "Not available" (muted italic, never a partial number). The API `reason` appears in `title` tooltips on the label and value and in the "Unavailable reasons & event notes" block. Event `note` values (e.g. demerger return exclusion) are listed in the same block.
+- **States:** loading and empty/error/503 status in `#screener-status` with migration/compute guidance from the API detail; ticker/model/price failures do not disturb the screener panel and vice versa. Content is hidden until a ticker with a stored row is selected.
+- **Rendering:** all API values are inserted via `createElement` and `textContent` (no `innerHTML`), consistent with the rest of the dashboard; no red/green good-bad colouring.
+
 ## States (implemented)
 
-- **Loading:** status messages for symbols, price history and forecast.
+- **Loading:** status messages for symbols, price history, forecast and screener metrics.
 - **404:** ticker not found.
 - **422 / invalid input:** clear validation message (including client-side days check).
-- **503:** database or service unavailable.
+- **503:** database or service unavailable (including migration guidance for missing `price_events`/`screener_metrics`).
 - **Network failure:** network/request failure message.
-- **Empty/no data:** no symbols / no price data / no forecast run yet.
+- **Empty/no data:** no symbols / no price data / no forecast run yet / no stored screener metrics.
 - **Stale request protection:** `AbortController` + request IDs; old price/forecast responses are ignored after ticker/interval/model changes; stale API values are never rendered.
 - **Error/empty chart state:** affected chart wrapper is hidden and factual status text is shown; other panels keep their useful context.
 
@@ -170,7 +180,7 @@ Static text (source/date labeled in UI):
 - Chart.js 4.6.3 vendored locally in `frontend/vendor/` (`VERSION.txt` records version and checksums).
 - Newsreader, IBM Plex Sans and IBM Plex Mono self-hosted in `frontend/vendor/fonts/` (`FONTS_VERSION.txt` + OFL licences).
 - API values are rendered using `textContent` (no `innerHTML`/`outerHTML` sinks).
-- Served by FastAPI from `frontend/` only (`/` and `/static`); project root, `.env` and docs are not exposed. Static JS/CSS links use `?v=5` cache-busting.
+- Served by FastAPI from `frontend/` only (`/` and `/static`); project root, `.env` and docs are not exposed. Static JS/CSS links use `?v=6` cache-busting.
 - Forecast model is user-selectable (`gbm` default, `garch` optional) and passed as `model` to `/forecast`.
 
 ## Files
@@ -180,7 +190,7 @@ frontend/
   index.html                 # Page structure (both chart wrappers hidden initially)
   style.css                  # Mineral Ivory tokens, layout, components
   js/
-    api.js                   # API requests (/symbols, /prices, /forecast)
+    api.js                   # API requests (/symbols, /prices, /forecast, /screener)
     charts.js                # Chart.js setup, revealChartCanvas, historical-only animation
     app.js                   # UI logic/state/events, safe text updates
   vendor/

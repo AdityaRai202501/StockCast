@@ -14,7 +14,7 @@
   <link rel="stylesheet" href="/static/vendor/fonts/newsreader.css">
   <link rel="stylesheet" href="/static/vendor/fonts/ibm-plex-sans.css">
   <link rel="stylesheet" href="/static/vendor/fonts/ibm-plex-mono.css">
-  <link rel="stylesheet" href="/static/style.css?v=5">
+  <link rel="stylesheet" href="/static/style.css?v=8">
 </head>
 <body>
   <div class="page">
@@ -103,10 +103,33 @@
         </div>
       </section>
 
-      <section class="panel chart-panel" aria-labelledby="prices-title">
+      <section class="panel" id="stock-summary-section" aria-labelledby="screener-title" hidden>
         <div class="panel-header panel-header-row">
           <div>
             <p class="section-index">02</p>
+            <h2 id="screener-title" class="section-title">Stock summary</h2>
+            <p class="panel-subtitle">Pre-computed per-stock statistics for the selected ticker, calculated once from stored adjusted closes. Not a live quote.</p>
+          </div>
+          <div class="meta-pill" id="screener-meta">No ticker selected</div>
+        </div>
+        <div id="screener-status" class="status" role="status" aria-live="polite"></div>
+        <div id="screener-content" hidden>
+          <dl class="details-list screener-list" id="screener-details"></dl>
+          <div class="screener-notes-block" id="screener-notes-block" hidden>
+            <h3 class="panel-heading">Unavailable reasons &amp; event notes</h3>
+            <ul class="note-list" id="screener-notes-list"></ul>
+          </div>
+          <div class="screener-footnotes">
+            <p>Returns use calendar lookbacks (1M/1Y/5Y) from the as-of date, taking the first trading day on or after the target date only if within 7 days; the actual start date is shown. Max drawdown uses a fixed 1-year window. Returns and drawdown are not available across a demerger; volatility, beta and VaR/CVaR exclude only that one return and carry a note. Beta uses trailing 252 aligned log returns against ^NSEI.</p>
+            <p>VaR and CVaR are GBM model estimates (95%, 20 trading days, 10,000 simulations, seed 42, drift 0), identical to the default <code>/forecast</code> run. Positive values indicate estimated loss relative to the last available price, not a maximum possible loss.</p>
+          </div>
+        </div>
+      </section>
+
+      <section class="panel chart-panel" aria-labelledby="prices-title">
+        <div class="panel-header panel-header-row">
+          <div>
+            <p class="section-index">03</p>
             <h2 id="prices-title" class="section-title">Historical adjusted close</h2>
             <p class="panel-subtitle">Observed daily adjusted-close prices from stored market data. Not a live quote.</p>
           </div>
@@ -121,7 +144,7 @@
       <section class="panel chart-panel chart-panel-primary" aria-labelledby="forecast-title">
         <div class="panel-header panel-header-row">
           <div>
-            <p class="section-index">03</p>
+            <p class="section-index">04</p>
             <h2 id="forecast-title" class="section-title">Simulated price range</h2>
             <p class="panel-subtitle">Model-based fan chart showing p05/p25/p50/p75/p95 outcomes from the selected C++ simulation engine. The range starts from the last available price.</p>
           </div>
@@ -145,8 +168,8 @@
       <section class="grid-two" aria-label="Summary and assumptions">
         <section class="panel" aria-labelledby="summary-title">
           <div class="panel-header">
-            <p class="section-index">04</p>
-            <h2 id="summary-title" class="section-title">Summary and inputs</h2>
+            <p class="section-index">05</p>
+            <h2 id="summary-title" class="section-title">Forecast summary and inputs</h2>
             <p class="panel-subtitle">Plain-language interpretation of the selected simulation run.</p>
           </div>
           <div id="summary-text" class="summary-text">
@@ -174,7 +197,7 @@
 
         <section class="panel" aria-labelledby="assumptions-title">
           <div class="panel-header">
-            <p class="section-index">05</p>
+            <p class="section-index">06</p>
             <h2 id="assumptions-title" class="section-title">Model assumptions</h2>
             <p class="panel-subtitle">Read before interpreting the range.</p>
           </div>
@@ -202,7 +225,7 @@
       <section class="panel" aria-labelledby="backtest-title">
         <div class="panel-header">
           <div>
-            <p class="section-index">06</p>
+            <p class="section-index">07</p>
             <h2 id="backtest-title" class="section-title">Historical backtest and validation context</h2>
             <p class="panel-subtitle">Past calibration check. Historical results are not a guarantee of future behavior.</p>
           </div>
@@ -246,6 +269,90 @@
           </div>
         </div>
       </section>
+
+      <section class="panel screener-panel" id="screener-section" aria-labelledby="screener-table-title">
+        <div class="panel-header panel-header-row">
+          <div>
+            <p class="section-index">08</p>
+            <h2 id="screener-table-title" class="section-title">Screener</h2>
+            <p class="panel-subtitle">All 50 stocks from the stored screener metrics. Sort any column or filter rows. Click a row to load that stock in the dashboard.</p>
+          </div>
+          <div class="meta-pill" id="screener-table-meta">Metrics not loaded</div>
+        </div>
+        <div id="screener-table-status" class="status" role="status" aria-live="polite"></div>
+
+        <div class="screener-filters" aria-label="Screener filters">
+          <div class="field screener-filter-field">
+            <label for="screener-filter-ticker">Ticker search</label>
+            <input id="screener-filter-ticker" type="search" placeholder="e.g. INFY" autocomplete="off" spellcheck="false">
+          </div>
+          <div class="field screener-filter-field">
+            <label for="screener-filter-vol">Max volatility %</label>
+            <input id="screener-filter-vol" type="number" inputmode="decimal" step="any" placeholder="e.g. 30">
+          </div>
+          <div class="field screener-filter-field">
+            <label for="screener-filter-beta">Max beta</label>
+            <input id="screener-filter-beta" type="number" inputmode="decimal" step="any" placeholder="e.g. 1.2">
+          </div>
+          <div class="field screener-filter-field">
+            <label for="screener-filter-ret1y">Min 1Y return %</label>
+            <input id="screener-filter-ret1y" type="number" inputmode="decimal" step="any" placeholder="e.g. 0">
+          </div>
+          <div class="field screener-filter-field screener-filter-actions">
+            <span class="label" aria-hidden="true">Filters</span>
+            <button type="button" id="screener-clear-filters" class="secondary-btn">Clear filters</button>
+          </div>
+        </div>
+
+        <p id="screener-table-count" class="screener-table-count" role="status" aria-live="polite">Showing 0 of 0 stocks.</p>
+
+        <div class="screener-table-wrap" id="screener-table-wrap" tabindex="0" role="region" aria-label="Screener metrics table, scroll horizontally on small screens">
+          <table class="screener-table">
+            <thead>
+              <tr>
+                <th scope="col" aria-sort="ascending">
+                  <button type="button" class="screener-sort-btn" data-sort-key="ticker">Ticker <span class="sort-indicator" aria-hidden="true">↑</span></button>
+                </th>
+                <th scope="col" class="num-col" aria-sort="none">
+                  <button type="button" class="screener-sort-btn" data-sort-key="return_1m">1M % <span class="sort-indicator" aria-hidden="true">↕</span></button>
+                </th>
+                <th scope="col" class="num-col" aria-sort="none">
+                  <button type="button" class="screener-sort-btn" data-sort-key="return_1y">1Y % <span class="sort-indicator" aria-hidden="true">↕</span></button>
+                </th>
+                <th scope="col" class="num-col" aria-sort="none">
+                  <button type="button" class="screener-sort-btn" data-sort-key="return_5y">5Y % <span class="sort-indicator" aria-hidden="true">↕</span></button>
+                </th>
+                <th scope="col" class="num-col" aria-sort="none">
+                  <button type="button" class="screener-sort-btn" data-sort-key="volatility_ann">Ann. vol % <span class="sort-indicator" aria-hidden="true">↕</span></button>
+                </th>
+                <th scope="col" class="num-col" aria-sort="none">
+                  <button type="button" class="screener-sort-btn" data-sort-key="max_drawdown_1y">1Y max DD % <span class="sort-indicator" aria-hidden="true">↕</span></button>
+                </th>
+                <th scope="col" class="num-col" aria-sort="none">
+                  <button type="button" class="screener-sort-btn" data-sort-key="beta_nifty50">Beta (N50) <span class="sort-indicator" aria-hidden="true">↕</span></button>
+                </th>
+                <th scope="col" class="num-col" aria-sort="none">
+                  <button type="button" class="screener-sort-btn" data-sort-key="var_95_20d_pct">20d VaR 95% % <span class="sort-indicator" aria-hidden="true">↕</span></button>
+                </th>
+                <th scope="col" class="num-col" aria-sort="none">
+                  <button type="button" class="screener-sort-btn" data-sort-key="cvar_95_20d_pct">20d CVaR 95% % <span class="sort-indicator" aria-hidden="true">↕</span></button>
+                </th>
+              </tr>
+            </thead>
+            <tbody id="screener-table-body"></tbody>
+          </table>
+        </div>
+
+        <div class="screener-notes-block" id="screener-table-notes-block" hidden>
+          <h3 class="panel-heading">Unavailable values in the current view</h3>
+          <ul class="note-list" id="screener-table-notes"></ul>
+        </div>
+
+        <div class="screener-footnotes">
+          <p>Values are pre-computed from stored adjusted closes (as-of date shown above). “Not available” means the metric cannot be shown for that stock; it is never displayed as a partial number and always sorts last. Reasons are shown in cell tooltips and listed above when present in the current view.</p>
+        </div>
+      </section>
+
     </main>
 
     <footer class="footer">
@@ -256,8 +363,8 @@
 
   <!-- Chart.js is vendored locally (exact version recorded in frontend/vendor/VERSION.txt). -->
   <script src="/static/vendor/chart.umd.min.js"></script>
-  <script src="/static/js/api.js?v=5"></script>
-  <script src="/static/js/charts.js?v=5"></script>
-  <script src="/static/js/app.js?v=5"></script>
+  <script src="/static/js/api.js?v=8"></script>
+  <script src="/static/js/charts.js?v=8"></script>
+  <script src="/static/js/app.js?v=8"></script>
 </body>
 </html>
