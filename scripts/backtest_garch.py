@@ -146,6 +146,80 @@ def load_prices_auto(
         return load_prices_csv(symbols, start, end)
 
 
+
+def load_prices_auto_with_source(
+    symbols: list[str], start: str, end: str, source: str
+) -> tuple[dict[str, list[tuple[str, float]]], str]:
+    """Load prices and return ``(data, resolved_source)`` where source is ``db`` or ``csv``.
+    
+    Matches the interface expected by backtest_merton.py.
+    """
+    if source == "csv":
+        data = load_prices_csv(symbols, start, end)
+        return data, "csv"
+    if source == "db":
+        try:
+            data = load_prices(symbols, start, end)
+            return data, "db"
+        except Exception:
+            print(
+                f"WARNING: database unavailable ({type(exc).__name__}: {exc}); "
+                "using local CSV prices instead.",
+                file=sys.stderr,
+            )
+            data = load_prices_csv(symbols, start, end)
+            return data, "csv"
+    # fallback
+    try:
+        data = load_prices(symbols, start, end)
+        return data, "db"
+    except Exception:
+        print(
+            f"WARNING: database unavailable ({type(exc).__name__}: {exc}); "
+            "using local CSV prices instead.",
+            file=sys.stderr,
+        )
+        data = load_prices_csv(symbols, start, end)
+        return data, "csv"
+
+
+
+def load_prices_auto_with_source(
+    symbols: list[str], start: str, end: str, source: str
+) -> tuple[dict[str, list[tuple[str, float]]], str]:
+    """Load prices and return ``(data, resolved_source)`` where source is ``db`` or ``csv``.
+    
+    Same logic as ``load_prices_auto`` but also returns the resolved source string.
+    """
+    if source == "csv":
+        data = load_prices_csv(symbols, start, end)
+        return data, "csv"
+    if source == "db":
+        try:
+            data = load_prices(symbols, start, end)
+            return data, "db"
+        except Exception:
+            print(
+                f"WARNING: database unavailable ({type(exc).__name__}: {exc}); "
+                "using local CSV prices instead.",
+                file=sys.stderr,
+            )
+            data = load_prices_csv(symbols, start, end)
+            return data, "csv"
+    # fallback
+    try:
+        data = load_prices(symbols, start, end)
+        return data, "db"
+    except Exception:
+        print(
+            f"WARNING: database unavailable ({type(exc).__name__}: {exc}); "
+            "using local CSV prices instead.",
+            file=sys.stderr,
+        )
+        data = load_prices_csv(symbols, start, end)
+        return data, "csv"
+
+
 def summarize_estimation(fit_records: list[dict], method: str) -> dict:
     fits = [r["fits"][method] for r in fit_records]
     n = len(fits)
