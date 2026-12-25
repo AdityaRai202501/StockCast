@@ -1,6 +1,6 @@
 # StockCast
 
-Local quantitative research dashboard for historical adjusted-close prices and model-based simulated price ranges. It stores daily prices in TimescaleDB, runs Monte Carlo simulations in C++, and displays the resulting percentile bands with their assumptions and historical backtest performance through a plain-JavaScript Chart.js dashboard. GBM is the default benchmark; GARCH(1,1) is optional and was not adopted. **Statistical simulation tool, not investment advice.**
+Local quantitative research dashboard for historical adjusted-close prices and model-based simulated price ranges. It stores daily prices in TimescaleDB, runs Monte Carlo simulations in C++, and displays the resulting percentile bands with their assumptions and historical backtest performance through a plain-JavaScript Chart.js dashboard. GBM is the default benchmark; GARCH(1,1) and Merton jump-diffusion are optional and were not adopted. **Statistical simulation tool, not investment advice.**
 
 ![StockCast Mineral Ivory dashboard](docs/images/dashboard.png)
 
@@ -19,7 +19,8 @@ Weak results and caveats shown explicitly:
 - **No return-prediction edge:** the zero-drift median does not beat the no-change baseline on overall MAPE for GBM or either GARCH estimator (GBM beats baseline on 4/10 stocks, each GARCH estimator on 3/10).
 - **GARCH was not adopted:** under the fixed criterion (interval score lower than GBM's 26.6235% *and* 90% coverage within 2 points of 90%), both estimators failed on interval score (+0.0772 and +0.0180 percentage points of S0). It remains optional reference/API work only.
 - **2026 was weaker:** partial-year 90% coverage is 83.4146% (GBM), 83.4146% (full), 82.1951% (VT); reported separately and not used for tuning.
-- Kupiec POF details (including GBM's two zero-breach lower-tail failures) and boundary-fit diagnostics are in `RESULTS.md` and `GARCH_RESULTS.md`.
+- **Merton jump-diffusion (optional, not adopted, 2026-12-25):** verified 45/45 (`scripts/verify_merton.py`), backtested on 920 aligned origins (`2024-12-24` to `2026-10-27`) vs re-scored GBM (`MERTON_RESULTS.md`). Passed 1/3 pre-fixed criteria (breach-day CVaR gap `1.0971%` vs `1.7573%`, unpaired 59 vs 52 breaches), failed 90% coverage (`87.8261%`, outside ±2 pp) and interval score (`29.0652%` vs `28.8617%`); 814/920 MLE fits hit the `lambda = 50.0` upper bound. Exposed optionally via `model=merton` for local review; GBM remains default.
+- Kupiec POF details (including GBM's two zero-breach lower-tail failures) and boundary-fit diagnostics are in `RESULTS.md`, `GARCH_RESULTS.md`, and `MERTON_RESULTS.md`.
 
 ### Tail-risk estimates (95%, added 2026-12-24)
 
@@ -99,3 +100,4 @@ Optional verification and backtest reproducers: `.venv/bin/python scripts/verify
 - `docs/frontend-design.md` — implemented dashboard design and behavior.
 - `RESULTS.md` — GBM verification and walk-forward backtest results.
 - `GARCH_RESULTS.md` — GARCH(1,1) comparison and adoption decision.
+- `MERTON_RESULTS.md` — Merton jump-diffusion verification, paired backtest vs GBM, and decision.

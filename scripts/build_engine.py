@@ -8,10 +8,12 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 SOURCE = ROOT / "engine" / "src" / "simulate_cli.cpp"
 GARCH_SOURCE = ROOT / "engine" / "src" / "garch_cli.cpp"
+MERTON_SOURCE = ROOT / "engine" / "src" / "merton_cli.cpp"
 HEADER = ROOT / "engine" / "include" / "rng.hpp"
 BUILD_DIR = ROOT / "engine" / "build"
 BINARY = BUILD_DIR / "simulate_cli"
 GARCH_BINARY = BUILD_DIR / "garch_cli"
+MERTON_BINARY = BUILD_DIR / "merton_cli"
 
 
 def _build(source: Path, binary: Path, force: bool = False) -> Path:
@@ -38,6 +40,11 @@ def build_engine(force: bool = False) -> Path:
 def build_garch_engine(force: bool = False) -> Path:
     """Build `garch_cli` if missing or stale and return the binary path."""
     return _build(GARCH_SOURCE, GARCH_BINARY, force)
+
+
+def build_merton_engine(force: bool = False) -> Path:
+    """Build `merton_cli` if missing or stale and return the binary path."""
+    return _build(MERTON_SOURCE, MERTON_BINARY, force)
 
 
 if __name__ == "__main__":
