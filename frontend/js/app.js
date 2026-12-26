@@ -76,7 +76,8 @@
     screenerRows: null,
     screenerLoaded: false,
     screenerSortKey: "ticker",
-    screenerSortDir: "asc"
+    screenerSortDir: "asc",
+    selectedTicker: ""
   };
 
   function setText(element, text) {
@@ -275,8 +276,15 @@
 
   async function loadPricesForSelectedInterval(animateHistory, clearBeforeLoad) {
     var ticker = selectedTicker();
+    state.selectedTicker = ticker || "";
+    renderAnnouncementsLinks(ticker);
+    renderScreener();
+
     if (!ticker) {
       resetPricesView();
+      hideStockSummary();
+      state.latestPriceDate = null;
+      setStatus(globalStatus, "Select a ticker to load stored prices.", "info");
       return;
     }
 
@@ -292,7 +300,9 @@
     // current line visible so Chart.js can animate between the two ranges.
     if (clearBeforeLoad) {
       chartsLib.updatePriceChart(priceChart, [], []);
-      hideChart(pricesChartWrap);
+      if (pricesChartWrap) pricesChartWrap.hidden = false;
+    } else {
+      if (pricesChartWrap) pricesChartWrap.hidden = false;
     }
 
     setStatus(pricesStatus, "Loading price history for " + ticker + "...", "info");
@@ -479,6 +489,8 @@
       forecastMeta,
       data.ticker + " | " + model + " | " + String(days) + " trading days | start " + String(lastDate)
     );
+    // Render data-age banner from API forecast data
+    renderDataAgeBanner(data);
   }
 
   function appendScreenerRow(label, valueText, hintText, reasonText, unavailable) {
@@ -538,6 +550,9 @@
     setText(screenerDetails, "");
     setText(screenerNotesList, "");
     screenerNotesBlock.hidden = true;
+    if (!ticker) {
+      setStatus(screenerStatus, "Select a stock to see its summary.", "info");
+    }
   }
 
   function renderScreener() {
@@ -786,6 +801,33 @@
     return td;
   }
 
+  // Render data-age banner from API forecast inputs
+  function renderDataAgeBanner(data) {
+    var banner = document.getElementById("data-age-banner");
+    var bannerText = document.getElementById("data-age-banner-text");
+    var closeBtn = document.querySelector(".data-age-close-btn");
+    if (!banner || !bannerText) return;
+
+    if (!data || !data.inputs) {
+      banner.hidden = true;
+      return;
+    }
+
+    var lastDate = data.inputs.last_data_date;
+    var ageDays = data.inputs.data_age_days;
+
+    if (lastDate && isFiniteNumber(ageDays)) {
+      var ageText = String(ageDays) + " day(s) old";
+      var dateText = "Data as of: " + lastDate;
+      bannerText.textContent = dateText + ". " + ageText + ". Forecast range starts from last available stored price, not a live quote.";
+      banner.hidden = false;
+      // Show close button only in reduced motion or on hover
+      closeBtn.hidden = true;
+    } else {
+      banner.hidden = true;
+    }
+  }
+
   function formatMetricCell(value, digits, suffix) {
     if (!isFiniteNumber(value)) {
       return { text: "Not available", unavailable: true };
@@ -1020,6 +1062,8 @@
       clearStatus(forecastStatus);
       renderScreener();
       loadPricesForSelectedInterval(true, true);
+      // Re-render announcements links for the new selection
+      renderAnnouncementsLinks(selectedTicker());
     });
 
     if (modelSelect) {
@@ -1084,6 +1128,172 @@
     }
   }
 
+  // Hash routing state
+  function getCurrentView() {
+    var hash = window.location.hash;
+    if (hash === "" || hash === "#stock") return "stock";
+    if (hash === "#screener") return "screener";
+    if (hash === "#method") return "method";
+    return "stock"; // default
+  }
+
+  // Render announcements links for the selected ticker
+  // Two links: corporate actions and company announcements, NSE pattern
+  function renderAnnouncementsLinks(ticker) {
+    var annSection = document.getElementById("announcements-section");
+    if (!annSection) return;
+
+    var annLinksDiv = document.getElementById("announcements-links") || annSection.querySelector(".announcements-links");
+    var emptyMsg = document.getElementById("announcements-empty");
+    if (!annLinksDiv) return;
+
+    annLinksDiv.innerHTML = "";
+
+    if (!ticker) {
+      if (emptyMsg) {
+        emptyMsg.hidden = false;
+        setText(emptyMsg, "Select a stock to see announcement links.");
+      }
+      return;
+    }
+
+    // Remove .NS suffix and URL-encode the symbol (e.g. M&M -> M%26M)
+    var symbol = ticker.replace(/\.NS$/i, "");
+    var encodedSymbol = encodeURIComponent(symbol);
+
+    // NSE URL patterns (per DESIGN_GUIDELINES.md). Pattern not externally verified in-session;
+    // links are still provided as requested and labeled as external.
+    var corporateActionsUrl = "https://www.nseindia.com/companies-listing/corporate-filings-actions?symbol=" + encodedSymbol + "&tabIndex=equity";
+    var companyAnnouncementsUrl = "https://www.nseindia.com/companies-listing/corporate-filings-announcements?symbol=" + encodedSymbol + "&tabIndex=equity";
+
+    function makeLink(href, label) {
+      var a = document.createElement("a");
+      a.setAttribute("href", href);
+      a.setAttribute("rel", "noopener noreferrer");
+      a.setAttribute("target", "_blank");
+      a.className = "announcement-link";
+      a.textContent = label;
+      var ext = document.createElement("span");
+      ext.className = "external-indicator";
+      ext.setAttribute("aria-hidden", "true");
+      ext.textContent = " ↗";
+      a.appendChild(ext);
+      var sr = document.createElement("span");
+      sr.className = "sr-only";
+      sr.textContent = " (opens in new tab)";
+      a.appendChild(sr);
+      return a;
+    }
+
+    annLinksDiv.appendChild(makeLink(companyAnnouncementsUrl, "Company announcements (NSE)"));
+    annLinksDiv.appendChild(makeLink(corporateActionsUrl, "Corporate actions (NSE)"));
+
+    if (emptyMsg) {
+      emptyMsg.hidden = true;
+    }
+  }
+
+  function updateViewNav(view) {
+    var links = Array.prototype.slice.call(document.querySelectorAll("[data-view-link]"));
+    links.forEach(function (link) {
+      var linkView = link.getAttribute("data-view-link");
+      var active = linkView === view;
+      link.classList.toggle("is-active", active);
+      if (active) {
+        link.setAttribute("aria-current", "page");
+      } else {
+        link.removeAttribute("aria-current");
+      }
+    });
+  }
+
+  function resizeVisibleCharts() {
+    // Charts drawn while hidden can have zero width; resize after the view is visible.
+    if (typeof chartsLib.resizeCharts === "function") {
+      chartsLib.resizeCharts([priceChart, forecastChart]);
+      return;
+    }
+    [priceChart, forecastChart].forEach(function (chart) {
+      if (!chart) return;
+      try {
+        var canvas = chart.canvas;
+        if (canvas && canvas.offsetParent !== null && typeof chart.resize === "function") {
+          chart.resize();
+        }
+      } catch (_e) {
+        // ignore resize errors
+      }
+    });
+  }
+
+  function setView(view) {
+    // Preserve selected ticker when switching views
+    var tickerToPreserve = state.selectedTicker || (tickerSelect ? tickerSelect.value : "") || "";
+    if (tickerToPreserve) state.selectedTicker = tickerToPreserve;
+
+    // Hide all view-owned sections (panels and stock details grid)
+    var sections = Array.prototype.slice.call(document.querySelectorAll("[data-view]"));
+    sections.forEach(function (el) { el.hidden = true; });
+
+    // Always keep stock sections visible in stock view in the required order.
+    if (view === "stock") {
+      sections.forEach(function (el) {
+        if (el.getAttribute("data-view") === "stock") el.hidden = false;
+      });
+    } else {
+      sections.forEach(function (el) {
+        if (el.getAttribute("data-view") === view) el.hidden = false;
+      });
+    }
+
+    // Data-age banner is stock-view-only and only shown after a forecast renders it.
+    var banner = document.getElementById("data-age-banner");
+    if (banner) {
+      if (view !== "stock") {
+        banner.hidden = true;
+      } else {
+        // keep current state (set by renderDataAgeBanner)
+        // do not force-show before forecast
+      }
+    }
+
+    // Announcements must exist in stock view and show pre-selection message.
+    if (view === "stock") {
+      renderAnnouncementsLinks(state.selectedTicker || (tickerSelect ? tickerSelect.value : ""));
+    }
+
+    updateViewNav(view);
+
+    // Update hash without breaking skip-link focus (skip link uses JS focus, no hash)
+    var newHash = "#" + view;
+    if (window.location.hash !== newHash) {
+      window.location.hash = newHash;
+    }
+
+    // Ensure charts render correctly when becoming visible.
+    window.requestAnimationFrame(function () {
+      resizeVisibleCharts();
+    });
+  }
+
+  // Skip link focus manager — moves focus to ticker selector without changing hash
+  function initSkipLink() {
+    var skipLink = document.getElementById("skip-link");
+    var tickerSelect = document.getElementById("ticker-select");
+    if (!skipLink || !tickerSelect) return;
+
+    skipLink.addEventListener("keydown", function (event) {
+      if (event.key === "Enter" || event.key === " ") {
+        event.preventDefault();
+        // Move focus to ticker selector without changing URL hash
+        tickerSelect.focus();
+        // Set focus-visible style on tickerSelect
+        tickerSelect.style.outline = "3px solid var(--color-accent)";
+        tickerSelect.style.outlineOffset = "2px";
+      }
+    });
+  }
+
   function init() {
     setIntervalButtons(state.selectedInterval);
     clearForecastView("Run a forecast to see a summary.");
@@ -1091,9 +1301,27 @@
     hideStockSummary();
     resetScreenerView();
     renderScreenerTable();
+    renderAnnouncementsLinks("");
     wireEvents();
     loadSymbols();
     loadScreener();
+    // Set initial view based on hash
+    var initialView = getCurrentView();
+    setView(initialView);
+
+    // Register hashchange listener for view routing
+    window.addEventListener("hashchange", function () {
+      var view = getCurrentView();
+      setView(view);
+    });
+
+    // Initialize skip link focus management
+    initSkipLink();
+
+    // Resize charts after initial layout.
+    window.addEventListener("resize", function () {
+      window.requestAnimationFrame(resizeVisibleCharts);
+    });
   }
 
   init();
