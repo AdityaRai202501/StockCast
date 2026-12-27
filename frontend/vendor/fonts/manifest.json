@@ -1,4 +1,20 @@
 {
+  "playfair-display": {
+    "css": "frontend/vendor/fonts/playfair-display.css",
+    "urls": [
+      "https://fonts.gstatic.com/s/playfairdisplay/v40/nuFiD-vYSZviVYUb_rj3ij__anPXDTLYgFE_.woff2",
+      "https://fonts.gstatic.com/s/playfairdisplay/v40/nuFiD-vYSZviVYUb_rj3ij__anPXDTzYgA.woff2"
+    ]
+  },
+  "lato": {
+    "css": "frontend/vendor/fonts/lato.css",
+    "urls": [
+      "https://fonts.gstatic.com/s/lato/v25/S6uyw4BMUTPHjx4wXg.woff2",
+      "https://fonts.gstatic.com/s/lato/v25/S6uyw4BMUTPHjxAwXjeu.woff2",
+      "https://fonts.gstatic.com/s/lato/v25/S6u9w4BMUTPHh6UVSwiPGQ.woff2",
+      "https://fonts.gstatic.com/s/lato/v25/S6u9w4BMUTPHh6UVSwaPGR_p.woff2"
+    ]
+  },
   "newsreader": {
     "css": "frontend/vendor/fonts/newsreader.css",
     "urls": [

@@ -1,7 +1,7 @@
 /*
-  StockCast dashboard - page logic
+  StockCast dashboard - page logic (Weather Forecast direction)
   What this file does:
-  - Loads symbols, price history, and forecast results from the API.
+  - Loads symbols, price history, forecast results and screener metrics from the API.
   - Updates charts and text on the page using safe DOM text updates.
   - Handles loading/error/empty states and ignores stale (old) requests.
 */
@@ -18,6 +18,7 @@
   var daysInput = document.getElementById("days-input");
   var runForecastBtn = document.getElementById("run-forecast-btn");
   var intervalButtons = Array.prototype.slice.call(document.querySelectorAll(".interval-btn"));
+  var dayButtons = Array.prototype.slice.call(document.querySelectorAll(".day-chip"));
 
   var globalStatus = document.getElementById("global-status");
   var pricesStatus = document.getElementById("prices-status");
@@ -31,6 +32,30 @@
   var assumptionsText = document.getElementById("assumptions-text");
   var dataAgeWarning = document.getElementById("data-age-warning");
 
+  var stockNameEl = document.getElementById("stock-name");
+  var lastPriceEl = document.getElementById("last-price");
+  var lastPriceNoteEl = document.getElementById("last-price-note");
+  var headerDataDate = document.getElementById("header-data-date");
+  var quickSearch = document.getElementById("quick-search");
+  var forecastStartTag = document.getElementById("forecast-start-tag");
+
+  var outlookEyebrow = document.getElementById("outlook-eyebrow");
+  var outlookHeadline = document.getElementById("outlook-headline");
+  var outlookCopy = document.getElementById("outlook-copy");
+  var outlookRange = document.getElementById("outlook-range");
+  var outlookVarLabel = document.getElementById("outlook-var-label");
+  var outlookVar = document.getElementById("outlook-var");
+  var outlookCvar = document.getElementById("outlook-cvar");
+
+  var tileVolatility = document.getElementById("tile-volatility");
+  var tileVolatilityCopy = document.getElementById("tile-volatility-copy");
+  var tileVar = document.getElementById("tile-var");
+  var tileVarCopy = document.getElementById("tile-var-copy");
+  var tileCvarTerm = document.getElementById("tile-cvar-term");
+  var tileBeta = document.getElementById("tile-beta");
+  var tileBetaCopy = document.getElementById("tile-beta-copy");
+  var tileReturn = document.getElementById("tile-return");
+
   var detailS0 = document.getElementById("detail-s0");
   var detailSigma = document.getElementById("detail-sigma");
   var detailMu = document.getElementById("detail-mu");
@@ -39,6 +64,9 @@
   var detailLastDate = document.getElementById("detail-last-date");
   var detailVar95 = document.getElementById("detail-var-95");
   var detailCvar95 = document.getElementById("detail-cvar-95");
+
+  var reliabilityTestedSummary = document.getElementById("reliability-tested-summary");
+  var reliabilityTestedCard = document.getElementById("reliability-tested-card");
 
   var stockSummarySection = document.getElementById("stock-summary-section");
   var screenerMeta = document.getElementById("screener-meta");
@@ -60,15 +88,37 @@
   var screenerFilterRet1y = document.getElementById("screener-filter-ret1y");
   var screenerClearFiltersBtn = document.getElementById("screener-clear-filters");
   var screenerSortButtons = Array.prototype.slice.call(document.querySelectorAll(".screener-sort-btn"));
+  var riskMapSortButtons = Array.prototype.slice.call(document.querySelectorAll(".risk-map-head .screener-sort-btn"));
+
+  var tabRiskMap = document.getElementById("tab-risk-map");
+  var tabFullTable = document.getElementById("tab-full-table");
+  var riskMapPanel = document.getElementById("risk-map-panel");
+  var fullTablePanel = document.getElementById("full-table-panel");
+  var riskMapBody = document.getElementById("risk-map-body");
+  var riskMapFullTableLink = document.getElementById("risk-map-full-table-link");
 
   // Charts
   var priceChart = chartsLib.createPriceChart(document.getElementById("prices-chart"));
-  var forecastChart = chartsLib.createForecastChart(document.getElementById("forecast-chart"));
+  // Forecast is rendered as an overlay on the main price chart.
+  var forecastChart = priceChart;
+
+  // Fixed backtest universe (matches backend/config/backtest_universe_nse10.json).
+  var TESTED_RELIABILITY_STOCKS = [
+    "RELIANCE.NS", "TCS.NS", "INFY.NS", "ITC.NS", "TATASTEEL.NS",
+    "HDFCBANK.NS", "ICICIBANK.NS", "MARUTI.NS", "SUNPHARMA.NS", "BHARTIARTL.NS"
+  ];
+  var TESTED_RELIABILITY_DAYS = 20;
+  var TESTED_RELIABILITY_MODEL = "gbm";
 
   // Simple state. Request IDs let us ignore stale responses.
+  var riskSortKey = "var_95_20d_pct";
+  var riskSortDir = "desc";
+
   var state = {
     selectedInterval: "1Y",
     latestPriceDate: null,
+    latestPriceValue: null,
+    latestCurrency: "",
     pricesRequestId: 0,
     forecastRequestId: 0,
     pricesController: null,
@@ -77,26 +127,48 @@
     screenerLoaded: false,
     screenerSortKey: "ticker",
     screenerSortDir: "asc",
-    selectedTicker: ""
+    selectedTicker: "",
+    screenerTab: "risk-map"
   };
 
   function setText(element, text) {
-    element.textContent = text;
+    if (element) element.textContent = text;
   }
 
-  function setStatus(element, message, kind) {
-    element.className = "status" + (kind ? " status-" + kind : "");
+  function setStatus(element, message, kind, loading) {
+    if (!element) return;
+    element.className = "status" + (kind ? " status-" + kind : "") + (loading ? " is-loading" : "");
     setText(element, message || "");
   }
 
   function clearStatus(element) {
+    if (!element) return;
     element.className = "status";
     setText(element, "");
+  }
+
+  function setChartLoading(wrap, loading) {
+    if (wrap) {
+      wrap.classList.toggle("is-loading", Boolean(loading));
+    }
+  }
+
+  function prefersReducedMotion() {
+    return Boolean(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+  }
+
+  // Re-trigger a subtle fade/slide when a displayed figure changes.
+  function pulseValue(element) {
+    if (!element || prefersReducedMotion()) return;
+    element.classList.remove("is-fresh");
+    void element.offsetWidth;
+    element.classList.add("is-fresh");
   }
 
   function hideChart(wrap) {
     if (wrap) {
       wrap.hidden = true;
+      setChartLoading(wrap, false);
     }
   }
 
@@ -121,14 +193,50 @@
     return (value * 100).toFixed(digits) + "%";
   }
 
+  function currencyPrefix(currency) {
+    var code = (currency || "").trim();
+    if (!code || code === "INR" || code === "₹") return "₹";
+    return code + " ";
+  }
+
+  function formatCurrency(value, currency, digits) {
+    if (!isFiniteNumber(value)) return "—";
+    var digitsUsed = typeof digits === "number" ? digits : 2;
+    return currencyPrefix(currency) + value.toLocaleString("en-IN", {
+      minimumFractionDigits: digitsUsed,
+      maximumFractionDigits: digitsUsed
+    });
+  }
+
+  function formatCurrencyRange(low, high, currency) {
+    if (!isFiniteNumber(low) || !isFiniteNumber(high)) return "—";
+    var prefix = currencyPrefix(currency);
+    return prefix + low.toLocaleString("en-IN", { maximumFractionDigits: 0 }) +
+      "–" + prefix + high.toLocaleString("en-IN", { maximumFractionDigits: 0 });
+  }
+
+  function formatDisplayDate(iso) {
+    if (!iso || typeof iso !== "string") return "date unavailable";
+    var parts = iso.split("-");
+    if (parts.length !== 3) return iso;
+    var months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+    var month = months[Number(parts[1]) - 1];
+    if (!month) return iso;
+    return Number(parts[2]) + " " + month + " " + parts[0];
+  }
+
+  function setHeaderDataDate(iso) {
+    if (!iso) return;
+    setText(headerDataDate, "Data: " + formatDisplayDate(iso));
+  }
+
   // Engine tail-risk fields: amount in API currency and percent of S0.
   function formatTailRisk(amount, pctOfS0, currency) {
     if (typeof amount !== "number" || !isFinite(amount) ||
         typeof pctOfS0 !== "number" || !isFinite(pctOfS0)) {
       return "-";
     }
-    var prefix = currency ? String(currency) + " " : "";
-    return prefix + formatNumber(amount, 2) + " (" + formatNumber(pctOfS0, 2) + "% of S0)";
+    return formatCurrency(amount, currency, 2) + " (" + formatNumber(pctOfS0, 2) + "% of S0)";
   }
 
   function toIsoDate(dateObj) {
@@ -158,6 +266,22 @@
     return tickerSelect.value;
   }
 
+  function renderReliabilityTested() {
+    var ticker = selectedTicker();
+    var model = String(modelSelect ? modelSelect.value : "").toLowerCase();
+    var days = Number(daysInput ? daysInput.value : NaN);
+    var isTested = TESTED_RELIABILITY_STOCKS.indexOf(ticker) !== -1 &&
+      model === TESTED_RELIABILITY_MODEL &&
+      days === TESTED_RELIABILITY_DAYS;
+    var text = "Tested with GBM on 10 stocks, 20 days ahead" +
+      (isTested ? "" : ". This run was not tested");
+    [reliabilityTestedSummary, reliabilityTestedCard].forEach(function (el) {
+      if (!el) return;
+      el.textContent = text;
+      el.classList.toggle("is-untested", !isTested);
+    });
+  }
+
   function setIntervalButtons(activeInterval) {
     state.selectedInterval = activeInterval;
     intervalButtons.forEach(function (button) {
@@ -167,9 +291,33 @@
     });
   }
 
+  function setDayButtons(activeDays) {
+    dayButtons.forEach(function (button) {
+      var isActive = Number(button.getAttribute("data-days")) === Number(activeDays);
+      button.classList.toggle("is-active", isActive);
+      button.setAttribute("aria-pressed", isActive ? "true" : "false");
+    });
+  }
+
+  function setOutlookVarLabel(days) {
+    setText(outlookVarLabel, "BAD-CASE LOSS · " + String(days || "20") + " DAYS");
+  }
+
+  function clearOutlook(message) {
+    var days = String(daysInput ? daysInput.value : "20");
+    setText(outlookEyebrow, "OUTLOOK · " + days + " TRADING DAYS");
+    setText(outlookHeadline, "Run a forecast to see the range");
+    setText(outlookCopy, message || "Choose a stock and run a simulation to see its simulated range.");
+    setText(outlookRange, "—");
+    setOutlookVarLabel(days);
+    setText(outlookVar, "—");
+    setText(outlookCvar, "VaR / CVaR · model estimate");
+    setText(forecastStartTag, "+" + days + " trading days");
+  }
+
   function clearForecastView(message) {
-    chartsLib.updateForecastChart(forecastChart, [], [], [], [], [], [], "");
-    hideChart(forecastChartWrap);
+    chartsLib.updateForecastChart(priceChart, [], [], [], [], [], [], "");
+    if (forecastChartWrap) hideChart(forecastChartWrap);
     setText(forecastMeta, "No forecast run yet");
     setText(summaryText, message || "Run a forecast to see a summary.");
     setText(garchNearGbmNote, "");
@@ -184,6 +332,9 @@
     setText(detailCvar95, "-");
     setText(assumptionsText, "Run a forecast to load the API assumptions for this run.");
     setText(dataAgeWarning, "No forecast loaded yet. The forecast range starts from the last available stored price when you run it (not a live quote).");
+    var banner = document.getElementById("data-age-banner");
+    if (banner) banner.hidden = true;
+    clearOutlook(message);
   }
 
   function showError(targetStatusElement, error, contextLabel) {
@@ -217,10 +368,28 @@
     hideChart(pricesChartWrap);
     setText(pricesMeta, "No data loaded yet");
     setStatus(pricesStatus, "Select a ticker to load price history.", "info");
+    setText(lastPriceEl, "—");
+    setText(lastPriceNoteEl, "last stored close · not a live quote");
+  }
+
+  function renderIdentity(ticker) {
+    setText(stockNameEl, ticker || "Select a stock");
+    if (!ticker) {
+      setText(lastPriceEl, "—");
+      setText(lastPriceNoteEl, "last stored close · not a live quote");
+      return;
+    }
+    if (isFiniteNumber(state.latestPriceValue)) {
+      setText(lastPriceEl, formatCurrency(state.latestPriceValue, state.latestCurrency, 2));
+      setText(lastPriceNoteEl, ticker + " · NSE · last stored close" + (state.latestPriceDate ? " · " + formatDisplayDate(state.latestPriceDate) : ""));
+    } else {
+      setText(lastPriceEl, "—");
+      setText(lastPriceNoteEl, ticker + " · NSE · last stored close · not a live quote");
+    }
   }
 
   async function loadSymbols() {
-    setStatus(globalStatus, "Loading symbols...", "info");
+    setStatus(globalStatus, "Loading symbols...", "info", true);
     setText(tickerSelect, "");
     var loadingOption = document.createElement("option");
     loadingOption.value = "";
@@ -254,13 +423,12 @@
       stockSymbols.forEach(function (symbol) {
         var option = document.createElement("option");
         option.value = symbol.ticker;
-        // Keep label simple and readable.
         option.textContent = symbol.ticker + " (" + symbol.market + "/" + symbol.currency + ")";
         tickerSelect.appendChild(option);
       });
 
-      setStatus(globalStatus, "Symbols loaded. Select a ticker to view history.", "success");
-      // No chart on initial load; wait for the user to choose a ticker.
+      clearStatus(globalStatus);
+      renderReliabilityTested();
       resetPricesView();
       clearForecastView("Run a forecast to see a summary.");
     } catch (error) {
@@ -277,6 +445,7 @@
   async function loadPricesForSelectedInterval(animateHistory, clearBeforeLoad) {
     var ticker = selectedTicker();
     state.selectedTicker = ticker || "";
+    renderIdentity(ticker);
     renderAnnouncementsLinks(ticker);
     renderScreener();
 
@@ -284,6 +453,7 @@
       resetPricesView();
       hideStockSummary();
       state.latestPriceDate = null;
+      state.latestPriceValue = null;
       setStatus(globalStatus, "Select a ticker to load stored prices.", "info");
       return;
     }
@@ -296,20 +466,18 @@
     var requestId = state.pricesRequestId + 1;
     state.pricesRequestId = requestId;
 
-    // A new ticker starts from an empty chart; an interval change keeps the
-    // current line visible so Chart.js can animate between the two ranges.
     if (clearBeforeLoad) {
       chartsLib.updatePriceChart(priceChart, [], []);
       if (pricesChartWrap) pricesChartWrap.hidden = false;
     } else {
       if (pricesChartWrap) pricesChartWrap.hidden = false;
     }
+    setChartLoading(pricesChartWrap, true);
 
-    setStatus(pricesStatus, "Loading price history for " + ticker + "...", "info");
+    setStatus(pricesStatus, "Loading price history for " + ticker + "...", "info", true);
 
     try {
       // First fetch full range for the ticker to find the latest available date.
-      // This keeps interval filtering based on actual stored data, not the browser clock.
       var fullData = await api.getPrices(ticker, null, null, { signal: state.pricesController.signal });
       if (requestId !== state.pricesRequestId || ticker !== selectedTicker()) {
         return; // Stale response.
@@ -317,6 +485,7 @@
 
       var allPrices = Array.isArray(fullData.prices) ? fullData.prices : [];
       if (allPrices.length === 0) {
+        setChartLoading(pricesChartWrap, false);
         resetPricesView();
         setStatus(pricesStatus, "No price data available for " + ticker + ".", "error");
         setText(pricesMeta, ticker + ": no data");
@@ -325,8 +494,12 @@
 
       var lastDate = allPrices[allPrices.length - 1].date;
       state.latestPriceDate = lastDate;
-      var startDate = subtractInterval(lastDate, state.selectedInterval);
+      state.latestPriceValue = allPrices[allPrices.length - 1].adj_close;
+      state.latestCurrency = fullData.currency || "";
+      setHeaderDataDate(lastDate);
+      renderIdentity(ticker);
 
+      var startDate = subtractInterval(lastDate, state.selectedInterval);
       var rangeData = await api.getPrices(ticker, startDate, lastDate, { signal: state.pricesController.signal });
       if (requestId !== state.pricesRequestId || ticker !== selectedTicker()) {
         return; // Stale response.
@@ -334,6 +507,7 @@
 
       var prices = Array.isArray(rangeData.prices) ? rangeData.prices : [];
       if (prices.length === 0) {
+        setChartLoading(pricesChartWrap, false);
         resetPricesView();
         setStatus(pricesStatus, "No price data found for " + ticker + " in the selected interval.", "error");
         setText(pricesMeta, ticker + " | " + state.selectedInterval + " | no rows");
@@ -348,11 +522,14 @@
         pricesMeta,
         ticker + " | " + state.selectedInterval + " | " + prices[0].date + " to " + prices[prices.length - 1].date
       );
-      setStatus(pricesStatus, "Loaded " + prices.length + " price rows for " + ticker + ".", "success");
+      setChartLoading(pricesChartWrap, false);
+      clearStatus(pricesStatus);
+      pulseValue(lastPriceEl);
     } catch (error) {
       if (requestId !== state.pricesRequestId) {
         return; // Ignore stale/canceled request.
       }
+      setChartLoading(pricesChartWrap, false);
       resetPricesView();
       showError(pricesStatus, error, "Loading prices");
       setText(pricesMeta, ticker + " | " + state.selectedInterval);
@@ -382,7 +559,6 @@
       return;
     }
 
-    // Cancel previous in-flight forecast request.
     if (state.forecastController) {
       state.forecastController.abort();
     }
@@ -391,7 +567,8 @@
     state.forecastRequestId = requestId;
 
     runForecastBtn.disabled = true;
-    setStatus(forecastStatus, "Running forecast for " + ticker + " (" + daysCheck.value + " trading days)...", "info");
+    setChartLoading(pricesChartWrap, true);
+    setStatus(forecastStatus, "Running forecast for " + ticker + " (" + daysCheck.value + " trading days)...", "info", true);
 
     try {
       var selectedModel = modelSelect ? modelSelect.value : "gbm";
@@ -400,18 +577,69 @@
         return; // Stale response.
       }
 
+      setChartLoading(pricesChartWrap, false);
       renderForecast(data);
-      setStatus(forecastStatus, "Forecast loaded for " + ticker + ".", "success");
+      clearStatus(forecastStatus);
     } catch (error) {
       if (requestId !== state.forecastRequestId) {
         return; // Ignore stale/canceled request.
       }
+      setChartLoading(pricesChartWrap, false);
       showError(forecastStatus, error, "Running forecast");
     } finally {
       if (requestId === state.forecastRequestId) {
         runForecastBtn.disabled = false;
       }
     }
+  }
+
+  function renderOutlook(data, summary, inputs, currency, model) {
+    var s0 = inputs.s0;
+    var p05End = summary.p05;
+    var p95End = summary.p95;
+    var days = inputs.days;
+    var widthPct = isFiniteNumber(s0) && s0 > 0 && isFiniteNumber(p05End) && isFiniteNumber(p95End)
+      ? (p95End - p05End) / s0 * 100
+      : null;
+
+    var headline = "Simulated range ready";
+    var widthWord = "wide";
+    if (widthPct !== null) {
+      if (widthPct >= 16) {
+        headline = "A wide range ahead";
+        widthWord = "wide";
+      } else if (widthPct >= 8) {
+        headline = "A moderate range ahead";
+        widthWord = "moderate";
+      } else {
+        headline = "A narrow range ahead";
+        widthWord = "narrow";
+      }
+    }
+
+    setText(outlookEyebrow, "OUTLOOK · " + String(days) + " TRADING DAYS");
+    setText(outlookHeadline, headline);
+    setText(
+      outlookCopy,
+      "In this " + model + " simulation, most simulated endings stayed near the last stored price with a " +
+      widthWord + " range — a model outcome, not a promise or advice."
+    );
+    setText(outlookRange, formatCurrencyRange(p05End, p95End, currency));
+    setOutlookVarLabel(days);
+    setText(
+      outlookVar,
+      isFiniteNumber(summary.var_95_pct_of_s0) ? formatNumber(summary.var_95_pct_of_s0, 2) + "%" : "—"
+    );
+    setText(
+      outlookCvar,
+      isFiniteNumber(summary.cvar_95_pct_of_s0)
+        ? "Avg. worst 1 in 20: " + formatNumber(summary.cvar_95_pct_of_s0, 2) + "% (CVaR)"
+        : "CVaR unavailable"
+    );
+    setText(forecastStartTag, "+" + String(days) + " trading days");
+    var outlookBlock = document.getElementById("outlook-block");
+    pulseValue(outlookBlock);
+    pulseValue(outlookRange);
   }
 
   function renderForecast(data) {
@@ -430,7 +658,8 @@
       forecast.p50 || [],
       forecast.p75 || [],
       forecast.p95 || [],
-      currency
+      currency,
+      true
     );
 
     var s0 = inputs.s0;
@@ -458,7 +687,7 @@
     setText(garchNearGbmNote, nearGbmNote);
     garchNearGbmNote.hidden = nearGbmNote === "";
 
-    setText(detailS0, formatNumber(s0, 2));
+    setText(detailS0, formatCurrency(s0, currency, 2));
     setText(detailSigma, formatPercent(inputs.sigma_annual, 2) + " (" + formatNumber(inputs.sigma_annual, 6) + " annualized)");
     setText(detailMu, formatPercent(inputs.mu_annual, 2) + " (" + formatNumber(inputs.mu_annual, 6) + " annualized)");
     setText(detailDays, String(days));
@@ -489,7 +718,15 @@
       forecastMeta,
       data.ticker + " | " + model + " | " + String(days) + " trading days | start " + String(lastDate)
     );
-    // Render data-age banner from API forecast data
+    renderOutlook(data, summary, inputs, currency, model);
+    pulseValue(lastPriceEl);
+    setDayButtons(days);
+    setHeaderDataDate(lastDate);
+    if (isFiniteNumber(s0)) {
+      state.latestPriceValue = s0;
+      state.latestCurrency = currency;
+      renderIdentity(selectedTicker());
+    }
     renderDataAgeBanner(data);
   }
 
@@ -533,13 +770,21 @@
 
   function hideStockSummary() {
     if (stockSummarySection) {
-      stockSummarySection.hidden = true;
+      stockSummarySection.hidden = getCurrentView() !== "stock";
     }
+    if (screenerContent) screenerContent.hidden = true;
+    setText(screenerMeta, "No ticker selected");
+    setStatus(screenerStatus, "Select a stock to see its summary.", "info");
+    [tileVolatility, tileVar, tileBeta, tileReturn].forEach(function (el) { setText(el, "—"); });
+    setText(tileCvarTerm, "Value at Risk (95%) · model estimate");
+    setText(tileVolatilityCopy, "Typical yearly price movement from stored prices.");
+    setText(tileVarCopy, "In 1 out of 20 simulations, the 20-day loss was at least this much.");
+    setText(tileBetaCopy, "Comparison with the Nifty 50 in the stored period.");
   }
 
   function showStockSummary() {
     if (stockSummarySection) {
-      stockSummarySection.hidden = false;
+      stockSummarySection.hidden = getCurrentView() !== "stock";
     }
   }
 
@@ -550,6 +795,7 @@
     setText(screenerDetails, "");
     setText(screenerNotesList, "");
     screenerNotesBlock.hidden = true;
+    [tileVolatility, tileVar, tileBeta, tileReturn].forEach(function (el) { setText(el, "—"); });
     if (!ticker) {
       setStatus(screenerStatus, "Select a stock to see its summary.", "info");
     }
@@ -559,7 +805,6 @@
     var ticker = selectedTicker();
     if (!ticker) {
       hideStockSummary();
-      resetScreenerView();
       clearStatus(screenerStatus);
       renderScreenerTable();
       return;
@@ -591,7 +836,8 @@
       return;
     }
 
-    setText(screenerMeta, ticker + " | as of " + (match.as_of_date || "date unavailable"));
+    setText(screenerMeta, ticker + " | as of " + formatDisplayDate(match.as_of_date || "date unavailable"));
+    setHeaderDataDate(match.as_of_date);
     screenerContent.hidden = false;
     clearStatus(screenerStatus);
 
@@ -626,6 +872,11 @@
       vol.reason,
       !volHas
     );
+    setText(tileVolatility, volHas ? formatNumber(vol.value, 2) + "%" : "—");
+    setText(
+      tileVolatilityCopy,
+      volHas ? "Typical yearly price movement. Bigger number = bigger swings." : (vol.reason || "No volatility estimate available.")
+    );
     if (vol.reason) {
       noteEntries.push(["Volatility not available", vol.reason]);
     }
@@ -655,12 +906,24 @@
       beta.reason,
       !betaHas
     );
+    setText(tileBeta, betaHas ? formatNumber(beta.value, 3) : "—");
+    setText(
+      tileBetaCopy,
+      !betaHas ? (beta.reason || "No beta estimate available.") :
+        beta.value < 0.5 ? "This stock moves much less than the market in the stored period." :
+        beta.value < 0.8 ? "This stock moves less than the market in the stored period." :
+        beta.value <= 1.2 ? "This stock moves about the same as the market in the stored period." :
+        "This stock moves more than the market in the stored period."
+    );
     if (beta.reason) {
       noteEntries.push(["Beta not available", beta.reason]);
     }
     if (beta.note) {
       noteEntries.push(["Beta event note", beta.note]);
     }
+
+    var ret1y = match.return_1y || {};
+    setText(tileReturn, isFiniteNumber(ret1y.value) ? formatNumber(ret1y.value, 2) + "%" : "—");
 
     var vc = match.var_cvar_95_20d_gbm || {};
     var currency = match.currency ? String(match.currency) + " " : "";
@@ -685,6 +948,15 @@
       cvarMetric.reason || vc.reason,
       !cvarHas
     );
+    setText(tileVar, varHas ? formatNumber(varMetric.value, 2) + "%" : "—");
+    setText(
+      tileVarCopy,
+      varHas ? "In 1 out of 20 simulations, the 20-day loss was at least this much." : (varMetric.reason || vc.reason || "No VaR estimate available.")
+    );
+    setText(
+      tileCvarTerm,
+      cvarHas ? "Avg. worst 1 in 20: " + formatNumber(cvarMetric.value, 2) + "% (CVaR)" : "Value at Risk (95%) · model estimate"
+    );
     if (vc.reason) {
       noteEntries.push(["VaR/CVaR not available", vc.reason]);
     }
@@ -698,6 +970,7 @@
       });
       screenerNotesBlock.hidden = false;
     }
+    [tileVolatility, tileVar, tileBeta, tileReturn].forEach(pulseValue);
     renderScreenerTable();
   }
 
@@ -746,9 +1019,9 @@
     return metricReason(screenerMetric(row, key));
   }
 
-  function compareScreenerRows(a, b) {
-    var key = state.screenerSortKey;
-    var dir = state.screenerSortDir === "desc" ? -1 : 1;
+  function compareScreenerRows(a, b, keyOverride, dirOverride) {
+    var key = keyOverride || state.screenerSortKey;
+    var dir = (dirOverride || state.screenerSortDir) === "desc" ? -1 : 1;
     var av = screenerColumnValue(a, key);
     var bv = screenerColumnValue(b, key);
     if (key === "ticker") {
@@ -785,6 +1058,21 @@
     });
   }
 
+  function updateRiskMapSortButtons() {
+    riskMapSortButtons.forEach(function (btn) {
+      var key = btn.getAttribute("data-sort-key");
+      var parent = btn.parentNode;
+      var indicator = btn.querySelector(".sort-indicator");
+      var active = key === riskSortKey;
+      if (parent && parent.setAttribute) {
+        parent.setAttribute("aria-sort", active ? (riskSortDir === "desc" ? "descending" : "ascending") : "none");
+      }
+      if (indicator) {
+        indicator.textContent = active ? (riskSortDir === "desc" ? "↓" : "↑") : "↕";
+      }
+    });
+  }
+
   function parseFilterNumber(input) {
     if (!input) return null;
     var raw = String(input.value || "").trim();
@@ -807,6 +1095,7 @@
     var bannerText = document.getElementById("data-age-banner-text");
     var closeBtn = document.querySelector(".data-age-close-btn");
     if (!banner || !bannerText) return;
+    if (closeBtn) closeBtn.hidden = true;
 
     if (!data || !data.inputs) {
       banner.hidden = true;
@@ -821,8 +1110,6 @@
       var dateText = "Data as of: " + lastDate;
       bannerText.textContent = dateText + ". " + ageText + ". Forecast range starts from last available stored price, not a live quote.";
       banner.hidden = false;
-      // Show close button only in reduced motion or on hover
-      closeBtn.hidden = true;
     } else {
       banner.hidden = true;
     }
@@ -890,35 +1177,15 @@
     screenerTableNotesBlock.hidden = false;
   }
 
-  function renderScreenerTable() {
-    if (!screenerTableBody || !screenerTableCount) return;
-    setText(screenerTableBody, "");
-    renderScreenerTableNotes([]);
-    updateSortButtons();
-
+  function getFilteredScreenerRows() {
     var rows = Array.isArray(state.screenerRows) ? state.screenerRows.slice() : [];
-    if (!state.screenerLoaded) {
-      setText(screenerTableCount, "Showing 0 of 0 stocks.");
-      if (screenerTableMeta) setText(screenerTableMeta, "Metrics not loaded");
-      return;
-    }
-    if (rows.length === 0) {
-      setText(screenerTableCount, "Showing 0 of 0 stocks.");
-      if (screenerTableMeta) setText(screenerTableMeta, "No stored metrics");
-      return;
-    }
-
-    if (screenerTableMeta) {
-      var asOf = rows[0].as_of_date || "date unavailable";
-      setText(screenerTableMeta, rows.length + " stocks | as of " + asOf);
-    }
+    if (!state.screenerLoaded) return { filtered: [], hiddenUnavailable: 0, total: rows.length };
 
     var tickerFilter = screenerFilterTicker ? String(screenerFilterTicker.value || "").trim().toUpperCase() : "";
     var maxVol = parseFilterNumber(screenerFilterVol);
     var maxBeta = parseFilterNumber(screenerFilterBeta);
     var minRet1y = parseFilterNumber(screenerFilterRet1y);
 
-    var total = rows.length;
     var hiddenUnavailable = 0;
     var filtered = rows.filter(function (row) {
       if (tickerFilter && String(row.ticker || "").toUpperCase().indexOf(tickerFilter) === -1) {
@@ -943,6 +1210,178 @@
     });
 
     filtered.sort(compareScreenerRows);
+    return { filtered: filtered, hiddenUnavailable: hiddenUnavailable, total: rows.length };
+  }
+
+  function renderRiskMap(filtered) {
+    if (!riskMapBody) return;
+    updateRiskMapSortButtons();
+    setText(riskMapBody, "");
+    if (!filtered.length) {
+      var empty = document.createElement("p");
+      empty.className = "status status-info";
+      empty.textContent = "No stocks match the current filters.";
+      riskMapBody.appendChild(empty);
+      return;
+    }
+
+    // Shared scale: the largest CVaR across all rows. CVaR is at least VaR,
+    // so VaR bar widths are computed on the same scale and never clamp the CVaR marker.
+    var allRows = Array.isArray(state.screenerRows) ? state.screenerRows : [];
+    var maxCvar = 0;
+    allRows.forEach(function (row) {
+      var cv = screenerColumnValue(row, "cvar_95_20d_pct");
+      if (isFiniteNumber(cv) && cv > maxCvar) maxCvar = cv;
+    });
+    if (!(maxCvar > 0)) {
+      maxCvar = 1;
+      allRows.forEach(function (row) {
+        var vv = screenerColumnValue(row, "var_95_20d_pct");
+        if (isFiniteNumber(vv) && vv > maxCvar) maxCvar = vv;
+      });
+      maxCvar = maxCvar * 1.25;
+    }
+    var selected = selectedTicker();
+
+    var sorted = filtered.slice().sort(function (a, b) {
+      return compareScreenerRows(a, b, riskSortKey, riskSortDir);
+    });
+
+    sorted.forEach(function (row) {
+      var ticker = row.ticker || "";
+      var varVal = screenerColumnValue(row, "var_95_20d_pct");
+      var cvarVal = screenerColumnValue(row, "cvar_95_20d_pct");
+      var volVal = screenerColumnValue(row, "volatility_ann");
+      var betaVal = screenerColumnValue(row, "beta_nifty50");
+      var retVal = screenerColumnValue(row, "return_1y");
+
+      var button = document.createElement("button");
+      button.type = "button";
+      button.className = "risk-row" + (selected && ticker === selected ? " is-selected" : "");
+      button.setAttribute("aria-label", ticker + ", 20-day VaR " +
+        (isFiniteNumber(varVal) ? formatNumber(varVal, 2) + " percent" : "unavailable") +
+        ". Open stock screen.");
+
+      var tickerEl = document.createElement("span");
+      tickerEl.className = "risk-ticker";
+      tickerEl.textContent = ticker || "—";
+      button.appendChild(tickerEl);
+
+      var varCell = document.createElement("span");
+      varCell.className = "risk-bar-cell";
+      var track = document.createElement("span");
+      track.className = "risk-bar-track";
+      if (isFiniteNumber(varVal)) {
+        var bar = document.createElement("span");
+        var tier = varVal < 11 ? "tier-1" : varVal < 13 ? "tier-2" : "tier-3";
+        bar.className = "risk-bar " + tier;
+        var barWidth = Math.max(0, Math.min(100, (varVal / maxCvar) * 100));
+        bar.style.width = prefersReducedMotion() ? barWidth + "%" : "0%";
+        if (!prefersReducedMotion()) {
+          window.requestAnimationFrame(function () { bar.style.width = barWidth + "%"; });
+        }
+        track.appendChild(bar);
+        if (isFiniteNumber(cvarVal)) {
+          var marker = document.createElement("span");
+          marker.className = "risk-cvar-marker";
+          marker.style.left = Math.max(0, Math.min(100, (cvarVal / maxCvar) * 100)) + "%";
+          track.appendChild(marker);
+        }
+        var num = document.createElement("span");
+        num.className = "risk-number";
+        num.textContent = formatNumber(varVal, 2) + "%";
+        track.appendChild(num);
+      } else {
+        var missing = document.createElement("span");
+        missing.className = "risk-number";
+        missing.textContent = "—";
+        missing.title = screenerColumnReason(row, "var_95_20d_pct") || "Value unavailable";
+        track.appendChild(missing);
+      }
+      varCell.appendChild(track);
+      button.appendChild(varCell);
+
+      var cvarCell = document.createElement("span");
+      cvarCell.className = "risk-cvar-cell";
+      var cvarNum = document.createElement("span");
+      cvarNum.className = "risk-cvar-number";
+      cvarNum.textContent = isFiniteNumber(cvarVal) ? formatNumber(cvarVal, 2) + "%" : "—";
+      cvarCell.appendChild(cvarNum);
+      button.appendChild(cvarCell);
+
+      var volEl = document.createElement("span");
+      volEl.className = "risk-num";
+      volEl.textContent = isFiniteNumber(volVal) ? formatNumber(volVal, 2) + "%" : "—";
+      volEl.title = screenerColumnReason(row, "volatility_ann") || "";
+      button.appendChild(volEl);
+
+      var betaEl = document.createElement("span");
+      betaEl.className = "risk-num";
+      betaEl.textContent = isFiniteNumber(betaVal) ? formatNumber(betaVal, 2) : "—";
+      betaEl.title = screenerColumnReason(row, "beta_nifty50") || "";
+      button.appendChild(betaEl);
+
+      var retEl = document.createElement("span");
+      retEl.className = "risk-num";
+      retEl.textContent = isFiniteNumber(retVal) ? (retVal >= 0 ? "+" : "") + formatNumber(retVal, 2) + "%" : "—";
+      retEl.title = screenerColumnReason(row, "return_1y") || "";
+      button.appendChild(retEl);
+
+      button.addEventListener("click", function () {
+        selectTickerFromScreener(ticker, true);
+      });
+
+      riskMapBody.appendChild(button);
+    });
+  }
+
+  function setScreenerTab(tab) {
+    state.screenerTab = tab === "table" ? "table" : "risk-map";
+    var isRisk = state.screenerTab === "risk-map";
+    if (tabRiskMap) {
+      tabRiskMap.classList.toggle("is-active", isRisk);
+      tabRiskMap.setAttribute("aria-selected", isRisk ? "true" : "false");
+      tabRiskMap.tabIndex = isRisk ? 0 : -1;
+    }
+    if (tabFullTable) {
+      tabFullTable.classList.toggle("is-active", !isRisk);
+      tabFullTable.setAttribute("aria-selected", !isRisk ? "true" : "false");
+      tabFullTable.tabIndex = isRisk ? -1 : 0;
+    }
+    if (riskMapPanel) riskMapPanel.hidden = !isRisk;
+    if (fullTablePanel) fullTablePanel.hidden = isRisk;
+  }
+
+  function renderScreenerTable() {
+    if (!screenerTableBody || !screenerTableCount) return;
+    setText(screenerTableBody, "");
+    renderScreenerTableNotes([]);
+    updateSortButtons();
+
+    var rows = Array.isArray(state.screenerRows) ? state.screenerRows.slice() : [];
+    if (!state.screenerLoaded) {
+      setText(screenerTableCount, "Showing 0 of 0 stocks.");
+      if (screenerTableMeta) setText(screenerTableMeta, "Metrics not loaded");
+      renderRiskMap([]);
+      return;
+    }
+    if (rows.length === 0) {
+      setText(screenerTableCount, "Showing 0 of 0 stocks.");
+      if (screenerTableMeta) setText(screenerTableMeta, "No stored metrics");
+      renderRiskMap([]);
+      return;
+    }
+
+    if (screenerTableMeta) {
+      var asOf = rows[0].as_of_date || "date unavailable";
+      setText(screenerTableMeta, rows.length + " stocks | as of " + formatDisplayDate(asOf));
+      setHeaderDataDate(asOf);
+    }
+
+    var result = getFilteredScreenerRows();
+    var filtered = result.filtered;
+    var hiddenUnavailable = result.hiddenUnavailable;
+    var total = result.total;
 
     var countText = "Showing " + filtered.length + " of " + total + " stocks.";
     if (hiddenUnavailable > 0) {
@@ -1009,9 +1448,10 @@
     });
 
     renderScreenerTableNotes(notes);
+    renderRiskMap(filtered);
   }
 
-  function selectTickerFromScreener(ticker) {
+  function selectTickerFromScreener(ticker, goToStock) {
     if (!ticker) return;
     if (tickerSelect.value !== ticker) {
       tickerSelect.value = ticker;
@@ -1020,6 +1460,9 @@
       showStockSummary();
       renderScreener();
     }
+    if (goToStock && window.location.hash !== "#stock") {
+      window.location.hash = "#stock";
+    }
     if (stockSummarySection) {
       var reduce = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
       stockSummarySection.scrollIntoView({ behavior: reduce ? "auto" : "smooth", block: "start" });
@@ -1027,8 +1470,8 @@
   }
 
   async function loadScreener() {
-    setStatus(screenerStatus, "Loading screener metrics...", "info");
-    if (screenerTableStatus) setStatus(screenerTableStatus, "Loading screener metrics...", "info");
+    setStatus(screenerStatus, "Loading screener metrics...", "info", true);
+    if (screenerTableStatus) setStatus(screenerTableStatus, "Loading screener metrics...", "info", true);
     try {
       var data = await api.getScreener();
       var metrics = Array.isArray(data && data.metrics) ? data.metrics : [];
@@ -1056,18 +1499,39 @@
     }
   }
 
+  function filterTickerOptions(query) {
+    var q = String(query || "").trim().toUpperCase();
+    Array.prototype.slice.call(tickerSelect.options).forEach(function (option, index) {
+      if (index === 0) return; // keep placeholder visible
+      var label = option.textContent.toUpperCase();
+      option.hidden = q !== "" && label.indexOf(q) === -1;
+    });
+  }
+
+  function handleQuickSearch() {
+    var query = String(quickSearch ? quickSearch.value : "").trim();
+    var currentView = getCurrentView();
+    if (currentView === "stock") {
+      filterTickerOptions(query);
+    } else if (currentView === "screener") {
+      if (screenerFilterTicker) screenerFilterTicker.value = query;
+      renderScreenerTable();
+    }
+  }
+
   function wireEvents() {
     tickerSelect.addEventListener("change", function () {
+      renderReliabilityTested();
       clearForecastView("Ticker changed. Run a forecast to see a summary.");
       clearStatus(forecastStatus);
       renderScreener();
       loadPricesForSelectedInterval(true, true);
-      // Re-render announcements links for the new selection
       renderAnnouncementsLinks(selectedTicker());
     });
 
     if (modelSelect) {
       modelSelect.addEventListener("change", function () {
+        renderReliabilityTested();
         clearForecastView("Model changed. Run a forecast to see a summary.");
         clearStatus(forecastStatus);
       });
@@ -1084,6 +1548,29 @@
       });
     });
 
+    dayButtons.forEach(function (button) {
+      button.addEventListener("click", function () {
+        var days = button.getAttribute("data-days");
+        if (!days) return;
+        daysInput.value = days;
+        setDayButtons(days);
+        renderReliabilityTested();
+        setOutlookVarLabel(days);
+        if (selectedTicker()) {
+          runForecast();
+        }
+      });
+    });
+
+    daysInput.addEventListener("input", function () {
+      var days = String(daysInput.value || "20");
+      setDayButtons(daysInput.value);
+      renderReliabilityTested();
+      setText(outlookEyebrow, "OUTLOOK · " + days + " TRADING DAYS");
+      setOutlookVarLabel(days);
+      setText(forecastStartTag, "+" + days + " trading days");
+    });
+
     runForecastBtn.addEventListener("click", function () {
       runForecast();
     });
@@ -1094,6 +1581,46 @@
         event.preventDefault();
         runForecast();
       }
+    });
+
+    if (quickSearch) {
+      quickSearch.addEventListener("input", handleQuickSearch);
+      quickSearch.addEventListener("keydown", function (event) {
+        if (event.key === "Enter" && getCurrentView() === "stock") {
+          event.preventDefault();
+          var options = Array.prototype.slice.call(tickerSelect.options).filter(function (o) {
+            return o.value && !o.hidden;
+          });
+          if (options.length > 0) {
+            tickerSelect.value = options[0].value;
+            tickerSelect.dispatchEvent(new Event("change", { bubbles: true }));
+          }
+        }
+      });
+    }
+
+    if (tabRiskMap) {
+      tabRiskMap.addEventListener("click", function () { setScreenerTab("risk-map"); });
+    }
+    if (tabFullTable) {
+      tabFullTable.addEventListener("click", function () { setScreenerTab("table"); });
+    }
+    if (riskMapFullTableLink) {
+      riskMapFullTableLink.addEventListener("click", function () {
+        setScreenerTab("table");
+        if (tabFullTable) tabFullTable.focus();
+      });
+    }
+    [tabRiskMap, tabFullTable].forEach(function (tab) {
+      if (!tab) return;
+      tab.addEventListener("keydown", function (event) {
+        if (event.key === "ArrowRight" || event.key === "ArrowLeft") {
+          event.preventDefault();
+          var next = tab === tabRiskMap ? tabFullTable : tabRiskMap;
+          setScreenerTab(next === tabFullTable ? "table" : "risk-map");
+          if (next) next.focus();
+        }
+      });
     });
 
     screenerSortButtons.forEach(function (btn) {
@@ -1110,6 +1637,24 @@
       });
     });
 
+    riskMapSortButtons.forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        var key = btn.getAttribute("data-sort-key");
+        if (!key) return;
+        if (riskSortKey === key) {
+          riskSortDir = riskSortDir === "asc" ? "desc" : "asc";
+        } else {
+          riskSortKey = key;
+          riskSortDir = key === "ticker" ? "asc" : "desc";
+        }
+        updateRiskMapSortButtons();
+        var result = getFilteredScreenerRows();
+        renderRiskMap(result ? result.filtered : []);
+      });
+    });
+
+    updateRiskMapSortButtons();
+
     [screenerFilterTicker, screenerFilterVol, screenerFilterBeta, screenerFilterRet1y].forEach(function (input) {
       if (!input) return;
       var handler = function () { renderScreenerTable(); };
@@ -1123,6 +1668,7 @@
         if (screenerFilterVol) screenerFilterVol.value = "";
         if (screenerFilterBeta) screenerFilterBeta.value = "";
         if (screenerFilterRet1y) screenerFilterRet1y.value = "";
+        if (quickSearch && getCurrentView() === "screener") quickSearch.value = "";
         renderScreenerTable();
       });
     }
@@ -1138,7 +1684,6 @@
   }
 
   // Render announcements links for the selected ticker
-  // Two links: corporate actions and company announcements, NSE pattern
   function renderAnnouncementsLinks(ticker) {
     var annSection = document.getElementById("announcements-section");
     if (!annSection) return;
@@ -1205,10 +1750,12 @@
         link.removeAttribute("aria-current");
       }
     });
+    if (quickSearch) {
+      quickSearch.placeholder = view === "stock" ? "⌕  Search ticker" : "⌕  Search or filter";
+    }
   }
 
   function resizeVisibleCharts() {
-    // Charts drawn while hidden can have zero width; resize after the view is visible.
     if (typeof chartsLib.resizeCharts === "function") {
       chartsLib.resizeCharts([priceChart, forecastChart]);
       return;
@@ -1227,15 +1774,12 @@
   }
 
   function setView(view) {
-    // Preserve selected ticker when switching views
     var tickerToPreserve = state.selectedTicker || (tickerSelect ? tickerSelect.value : "") || "";
     if (tickerToPreserve) state.selectedTicker = tickerToPreserve;
 
-    // Hide all view-owned sections (panels and stock details grid)
     var sections = Array.prototype.slice.call(document.querySelectorAll("[data-view]"));
     sections.forEach(function (el) { el.hidden = true; });
 
-    // Always keep stock sections visible in stock view in the required order.
     if (view === "stock") {
       sections.forEach(function (el) {
         if (el.getAttribute("data-view") === "stock") el.hidden = false;
@@ -1246,31 +1790,25 @@
       });
     }
 
-    // Data-age banner is stock-view-only and only shown after a forecast renders it.
     var banner = document.getElementById("data-age-banner");
     if (banner) {
       if (view !== "stock") {
         banner.hidden = true;
-      } else {
-        // keep current state (set by renderDataAgeBanner)
-        // do not force-show before forecast
       }
     }
 
-    // Announcements must exist in stock view and show pre-selection message.
     if (view === "stock") {
       renderAnnouncementsLinks(state.selectedTicker || (tickerSelect ? tickerSelect.value : ""));
     }
 
     updateViewNav(view);
+    handleQuickSearch();
 
-    // Update hash without breaking skip-link focus (skip link uses JS focus, no hash)
     var newHash = "#" + view;
     if (window.location.hash !== newHash) {
       window.location.hash = newHash;
     }
 
-    // Ensure charts render correctly when becoming visible.
     window.requestAnimationFrame(function () {
       resizeVisibleCharts();
     });
@@ -1279,46 +1817,43 @@
   // Skip link focus manager — moves focus to ticker selector without changing hash
   function initSkipLink() {
     var skipLink = document.getElementById("skip-link");
-    var tickerSelect = document.getElementById("ticker-select");
-    if (!skipLink || !tickerSelect) return;
+    var selector = document.getElementById("ticker-select");
+    if (!skipLink || !selector) return;
 
     skipLink.addEventListener("keydown", function (event) {
       if (event.key === "Enter" || event.key === " ") {
         event.preventDefault();
-        // Move focus to ticker selector without changing URL hash
-        tickerSelect.focus();
-        // Set focus-visible style on tickerSelect
-        tickerSelect.style.outline = "3px solid var(--color-accent)";
-        tickerSelect.style.outlineOffset = "2px";
+        selector.focus();
+        selector.style.outline = "2px solid var(--color-text)";
+        selector.style.outlineOffset = "2px";
       }
     });
   }
 
   function init() {
     setIntervalButtons(state.selectedInterval);
+    setDayButtons(daysInput.value);
+    renderReliabilityTested();
     clearForecastView("Run a forecast to see a summary.");
     resetPricesView();
     hideStockSummary();
     resetScreenerView();
+    setScreenerTab("risk-map");
     renderScreenerTable();
     renderAnnouncementsLinks("");
     wireEvents();
     loadSymbols();
     loadScreener();
-    // Set initial view based on hash
     var initialView = getCurrentView();
     setView(initialView);
 
-    // Register hashchange listener for view routing
     window.addEventListener("hashchange", function () {
       var view = getCurrentView();
       setView(view);
     });
 
-    // Initialize skip link focus management
     initSkipLink();
 
-    // Resize charts after initial layout.
     window.addEventListener("resize", function () {
       window.requestAnimationFrame(resizeVisibleCharts);
     });

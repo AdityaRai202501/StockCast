@@ -49,6 +49,29 @@ Files are vendored as woff2 for offline/local serving.
   - ibm-plex-mono--F6qfjptAgt5VM-kVkqdyU8n3twJwupkp-8tFQ.woff2
 - License: SIL Open Font License 1.1 (see OFL-IBMPlex.txt)
 
+4) Playfair Display
+- Family: Playfair Display
+- Use: brand name, page titles, stock name, outlook headlines (24px+)
+- Version: v40 (Google Fonts css2 family=Playfair+Display:wght@500;700 variable)
+- Source CSS: https://fonts.googleapis.com/css2?family=Playfair+Display:wght@500;700&display=swap
+- Font files (downloaded from fonts.gstatic.com):
+  - playfair-display-latin.woff2
+  - playfair-display-latin-ext.woff2
+- License: SIL Open Font License 1.1 (see OFL-PlayfairDisplay.txt)
+
+5) Lato
+- Family: Lato
+- Use: body text, labels, buttons, navigation
+- Version: v25 (Google Fonts css2 family=Lato:wght@400;700)
+- Source CSS: https://fonts.googleapis.com/css2?family=Lato:wght@400;700&display=swap
+- Font files (downloaded from fonts.gstatic.com):
+  - lato-400-latin.woff2
+  - lato-400-latin-ext.woff2
+  - lato-700-latin.woff2
+  - lato-700-latin-ext.woff2
+- License: SIL Open Font License 1.1 (see OFL-Lato.txt)
+
 Notes:
 - Google Fonts CSS was used only to discover pinned versioned font URLs; fonts are served locally by the app.
-- Existing Inter font files remain in frontend/vendor/fonts/inter/ for prior implementation reference but are not used by the Mineral Ivory redesign.
+- The Weather Forecast UI uses Playfair Display, Lato and IBM Plex Mono (₹ is covered by IBM Plex Mono latin-ext).
+- Existing Inter, Newsreader and IBM Plex Sans files remain for prior implementation reference.

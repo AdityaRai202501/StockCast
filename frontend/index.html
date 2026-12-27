@@ -1,6 +1,6 @@
 <!doctype html>
 <!--
-  StockCast dashboard (Mineral Ivory redesign)
+  StockCast dashboard (Weather Forecast direction)
   - Plain HTML/CSS/JS served by FastAPI from /static.
   - Preserves existing IDs/hooks used by frontend/js/app.js.
   - Statistical simulation tool, not investment advice.
@@ -9,12 +9,12 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>StockCast — Quantitative Research Dashboard</title>
+  <title>StockCast — Weather forecast for stocks</title>
   <meta name="description" content="StockCast is a statistical simulation dashboard for historical prices and model-based price ranges. Not investment advice.">
-  <link rel="stylesheet" href="/static/vendor/fonts/newsreader.css">
-  <link rel="stylesheet" href="/static/vendor/fonts/ibm-plex-sans.css">
+  <link rel="stylesheet" href="/static/vendor/fonts/playfair-display.css">
+  <link rel="stylesheet" href="/static/vendor/fonts/lato.css">
   <link rel="stylesheet" href="/static/vendor/fonts/ibm-plex-mono.css">
-  <link rel="stylesheet" href="/static/style.css?v=8">
+  <link rel="stylesheet" href="/static/style.css?v=9">
 </head>
 <body>
   <!-- Skip link for keyboard / screen reader users -->
@@ -27,253 +27,307 @@
       <div class="masthead-inner">
         <div class="brand-block">
           <p class="brand-name">StockCast</p>
-          <p class="brand-tag">Quantitative research dashboard</p>
+          <p class="brand-tag">weather forecast for stocks</p>
         </div>
-        <div class="masthead-title-block">
-          <p class="eyebrow">Equity simulation workspace</p>
-          <h1 class="dashboard-title">Price range analysis</h1>
-          <p class="disclaimer" role="note">
-            <span class="disclaimer-label">Disclaimer</span>
-            Statistical simulation tool, not investment advice.
-          </p>
-        </div>
-        <div class="masthead-meta" aria-label="Model context">
-          <div class="meta-block">
-            <span class="meta-label">Default model</span>
-            <span class="meta-value">GBM</span>
-          </div>
-          <div class="meta-block">
-            <span class="meta-label">Engine</span>
-            <span class="meta-value">C++ Monte Carlo</span>
-          </div>
+        <nav class="view-nav" aria-label="Dashboard views">
+          <a class="view-nav-link" href="#stock" data-view-link="stock">Stock</a>
+          <a class="view-nav-link" href="#screener" data-view-link="screener">Screener</a>
+          <a class="view-nav-link" href="#method" data-view-link="method">Method</a>
+        </nav>
+        <div class="masthead-tools">
+          <label class="sr-only" for="quick-search">Search ticker</label>
+          <input id="quick-search" class="quick-search" type="search" placeholder="⌕  Search ticker" autocomplete="off" spellcheck="false">
+          <span class="data-date-label" id="header-data-date">Data: loading…</span>
         </div>
       </div>
     </header>
 
     <main class="main" id="main-content" tabindex="-1">
-      <nav class="view-nav" aria-label="Dashboard views">
-        <a class="view-nav-link" href="#stock" data-view-link="stock">Stock</a>
-        <a class="view-nav-link" href="#screener" data-view-link="screener">Screener</a>
-        <a class="view-nav-link" href="#method" data-view-link="method">Method</a>
-      </nav>
-
       <!-- Data age banner: shown in Stock view only, populated from API -->
-      <div id="data-age-banner" class="data-age-banner" data-stock-view="true" hidden>
-        <span class="data-age-icon" aria-hidden="true">ℹ️</span>
+      <div id="data-age-banner" class="data-age-banner" data-view="stock" hidden>
+        <span class="data-age-icon" aria-hidden="true">i</span>
         <span class="data-age-text" id="data-age-banner-text">Loading data age...</span>
         <button type="button" class="data-age-close-btn" aria-label="Dismiss data age banner" hidden>×</button>
       </div>
 
-      <section class="panel controls-panel" id="controls-panel" data-view="stock" aria-labelledby="controls-title">
-        <div class="panel-header">
-          <div>
-            <p class="section-index">01</p>
-            <h2 id="controls-title" class="section-title">Configuration</h2>
-            <p class="panel-subtitle">Select an equity and review historical prices. The picker remains available before a stock is selected.</p>
-          </div>
-          <div class="panel-header-note">
-            <span class="note-label">Data source</span>
-            <span class="note-value">Local stored adjusted closes</span>
-          </div>
-        </div>
-
-        <div class="controls-grid controls-grid-picker">
-          <div class="field field-ticker">
-            <label for="ticker-select">Ticker</label>
-            <select id="ticker-select" name="ticker">
-              <option value="">Loading symbols...</option>
-            </select>
-            <p class="field-hint" id="ticker-hint">Loaded from the local database via /symbols.</p>
-          </div>
-
-          <div class="field field-interval">
-            <span class="label" id="interval-label">Historical interval</span>
-            <div class="button-row segmented" role="group" aria-labelledby="interval-label">
-              <button type="button" class="interval-btn" data-interval="1M" aria-pressed="false">1M</button>
-              <button type="button" class="interval-btn" data-interval="6M" aria-pressed="false">6M</button>
-              <button type="button" class="interval-btn is-active" data-interval="1Y" aria-pressed="true">1Y</button>
-              <button type="button" class="interval-btn" data-interval="5Y" aria-pressed="false">5Y</button>
+      <!-- Top section: two equal columns, aligned at the top -->
+      <div class="stock-top-grid" data-view="stock">
+        <div class="stock-top-left">
+          <!-- 1. Ticker picker + stock identity + outlook -->
+          <section class="panel stock-identity" id="controls-panel" data-view="stock" aria-labelledby="controls-title">
+            <div class="stock-picker-row">
+              <div class="picker-group">
+                <p class="eyebrow" id="controls-title">STOCK</p>
+                <label class="sr-only" for="ticker-select">Select a ticker</label>
+                <select id="ticker-select" name="ticker">
+                  <option value="">Loading symbols...</option>
+                </select>
+                <p class="field-hint" id="ticker-hint" hidden>Loaded from the local database via /symbols.</p>
+              </div>
+              <div class="interval-group">
+                <span class="label" id="interval-label">History</span>
+                <div class="button-row segmented" role="group" aria-labelledby="interval-label">
+                  <button type="button" class="interval-btn" data-interval="1M" aria-pressed="false">1M</button>
+                  <button type="button" class="interval-btn" data-interval="6M" aria-pressed="false">6M</button>
+                  <button type="button" class="interval-btn is-active" data-interval="1Y" aria-pressed="true">1Y</button>
+                  <button type="button" class="interval-btn" data-interval="5Y" aria-pressed="false">5Y</button>
+                </div>
+              </div>
             </div>
-            <p class="field-hint">Range ends at the latest available stored price.</p>
-          </div>
-        </div>
+            <div class="identity-price-group">
+              <p class="identity-name" id="stock-name">Select a stock</p>
+              <p class="identity-price value-mono" id="last-price">—</p>
+              <p class="identity-sub" id="last-price-note">last stored close · not a live quote</p>
+            </div>
+            <div id="global-status" class="status status-info" role="status" aria-live="polite">
+              Loading symbols...
+            </div>
+          </section>
 
-        <div id="global-status" class="status status-info" role="status" aria-live="polite">
-          Loading symbols...
+          <!-- 4. Forecast controls -->
+          <section class="panel forecast-controls" id="forecast-controls-panel" data-view="stock" aria-labelledby="forecast-controls-title">
+            <p class="eyebrow" id="forecast-controls-title">FORECAST CONTROLS</p>
+            <div class="outlook-headline-block" id="outlook-block">
+              <p class="eyebrow" id="outlook-eyebrow">OUTLOOK · 20 TRADING DAYS</p>
+              <h2 class="outlook-headline" id="outlook-headline">Run a forecast to see the range</h2>
+              <p class="outlook-copy" id="outlook-copy">Choose a stock and run a simulation to see its simulated range.</p>
+            </div>
+            <div class="headline-figures">
+              <div class="headline-figure">
+                <p class="eyebrow">LIKELY RANGE · 9 OF 10 SIMULATIONS</p>
+                <p class="headline-value value-mono" id="outlook-range">—</p>
+                <p class="headline-term">90% simulated range (p05–p95)</p>
+              </div>
+              <div class="headline-figure">
+                <p class="eyebrow" id="outlook-var-label">BAD-CASE LOSS · 20 DAYS</p>
+                <p class="headline-value value-mono" id="outlook-var">—</p>
+                <p class="headline-term value-mono" id="outlook-cvar">—</p>
+              </div>
+            </div>
+            <div class="controls-inner">
+              <div class="days-row">
+                <span class="label" id="days-label">Days ahead</span>
+                <div class="button-row" role="group" aria-labelledby="days-label" id="day-chips">
+                  <button type="button" class="day-chip" data-days="5" aria-pressed="false">5</button>
+                  <button type="button" class="day-chip" data-days="10" aria-pressed="false">10</button>
+                  <button type="button" class="day-chip is-active" data-days="20" aria-pressed="true">20</button>
+                  <button type="button" class="day-chip" data-days="30" aria-pressed="false">30</button>
+                </div>
+              </div>
+              <div class="forecast-inputs">
+                <div class="field field-model">
+                  <label for="model-select">Model</label>
+                  <select id="model-select" name="model">
+                    <option value="gbm" selected>GBM (default benchmark)</option>
+                    <option value="garch">GARCH(1,1) — variance-target QMLE (optional)</option>
+                  </select>
+                </div>
+                <div class="field field-days">
+                  <label for="days-input">Trading days (1–60)</label>
+                  <input id="days-input" name="days" type="number" min="1" max="60" value="20" inputmode="numeric">
+                </div>
+                <button type="button" id="run-forecast-btn" class="primary-btn">Run forecast</button>
+              </div>
+              <div id="forecast-status" class="status" role="status" aria-live="polite"></div>
+            </div>
+            <p class="field-hint">GBM is the default benchmark. GARCH(1,1) is optional and not a superior model. A range is a model outcome, not a promise or advice.</p>
+          </section>
         </div>
-      </section>
+        <div class="stock-top-right">
+          <!-- 2. Stock summary: plain-language metric tiles + separate unavailable reasons -->
+          <section class="panel metrics-band" id="stock-summary-section" data-view="stock" aria-labelledby="screener-title">
+            <div class="metrics-head">
+              <h2 class="section-heading-serif" id="screener-title">The numbers behind the range</h2>
+              <p class="panel-subtitle" id="screener-meta">No ticker selected</p>
+            </div>
+            <div id="screener-status" class="status" role="status" aria-live="polite"></div>
+            <div id="screener-content" hidden>
+              <div class="metric-tiles">
+                <article class="metric-tile">
+                  <div class="tile-label-row">
+                    <h3 class="tile-label">How much the price swings</h3>
+                    <span class="info-mark" role="img" aria-label="Typical yearly price movement. Bigger number means bigger swings." title="Typical yearly price movement. Bigger number means bigger swings.">i</span>
+                  </div>
+                  <p class="tile-value value-mono" id="tile-volatility">—</p>
+                  <p class="tile-copy" id="tile-volatility-copy">Typical yearly price movement from stored prices.</p>
+                  <p class="tile-term">Volatility (annualised)</p>
+                </article>
+                <article class="metric-tile">
+                  <div class="tile-label-row">
+                    <h3 class="tile-label">Bad-case loss in the model</h3>
+                    <span class="info-mark" role="img" aria-label="In 1 out of 20 simulations, the 20-day loss was at least this much." title="In 1 out of 20 simulations, the 20-day loss was at least this much.">i</span>
+                  </div>
+                  <p class="tile-value value-mono" id="tile-var">—</p>
+                  <p class="tile-copy" id="tile-var-copy">In 1 out of 20 simulations, the 20-day loss was at least this much.</p>
+                  <p class="tile-term" id="tile-cvar-term">Value at Risk (95%) · model estimate</p>
+                </article>
+                <article class="metric-tile">
+                  <div class="tile-label-row">
+                    <h3 class="tile-label">Moves with the market</h3>
+                    <span class="info-mark" role="img" aria-label="How much this stock moved compared with the Nifty 50 in the stored period." title="How much this stock moved compared with the Nifty 50 in the stored period.">i</span>
+                  </div>
+                  <p class="tile-value value-mono" id="tile-beta">—</p>
+                  <p class="tile-copy" id="tile-beta-copy">Comparison with the Nifty 50 in the stored period.</p>
+                  <p class="tile-term">Beta vs Nifty 50 · from /screener</p>
+                </article>
+                <article class="metric-tile">
+                  <div class="tile-label-row">
+                    <h3 class="tile-label">1-year return</h3>
+                    <span class="info-mark" role="img" aria-label="Change over the last year from stored prices. Not a signal." title="Change over the last year from stored prices. Not a signal.">i</span>
+                  </div>
+                  <p class="tile-value value-mono" id="tile-return">—</p>
+                  <p class="tile-copy">Change over the last year from stored prices. Not a signal.</p>
+                  <p class="tile-term">1Y return · from /screener</p>
+                </article>
+              </div>
 
-      <section class="panel" id="stock-summary-section" data-view="stock" aria-labelledby="screener-title">
-        <div class="panel-header panel-header-row">
-          <div>
-            <p class="section-index">02</p>
-            <h2 id="screener-title" class="section-title">Stock summary</h2>
-            <p class="panel-subtitle">Pre-computed per-stock statistics for the selected ticker, calculated once from stored adjusted closes. Not a live quote.</p>
-          </div>
-          <div class="meta-pill" id="screener-meta">No ticker selected</div>
-        </div>
-        <div id="screener-status" class="status" role="status" aria-live="polite"></div>
-        <div id="screener-content" hidden>
-          <dl class="details-list screener-list" id="screener-details"></dl>
-          <div class="screener-notes-block" id="screener-notes-block" hidden>
-            <h3 class="panel-heading">Unavailable reasons &amp; event notes</h3>
-            <ul class="note-list" id="screener-notes-list"></ul>
-          </div>
-          <div class="screener-footnotes">
-            <p>Returns use calendar lookbacks (1M/1Y/5Y) from the as-of date, taking the first trading day on or after the target date only if within 7 days; the actual start date is shown. Max drawdown uses a fixed 1-year window. Returns and drawdown are not available across a demerger; volatility, beta and VaR/CVaR exclude only that one return and carry a note. Beta uses trailing 252 aligned log returns against ^NSEI.</p>
-            <p>VaR and CVaR are GBM model estimates (95%, 20 trading days, 10,000 simulations, seed 42, drift 0), identical to the default <code>/forecast</code> run. Positive values indicate estimated loss relative to the last available price, not a maximum possible loss.</p>
-          </div>
-        </div>
-      </section>
+            </div>
+            <div class="metrics-foot">
+              <p class="reliability-tested" id="reliability-tested-summary">Tested with GBM on 10 stocks, 20 days ahead</p>
+              <div class="reliability-mini" aria-label="Historical reliability">
+                <span class="reliability-scores value-mono"><strong id="reliability-overall">9/10</strong> overall · <strong id="reliability-2026">8/10</strong> in 2026</span>
+                <a class="text-link" href="#method">See the maths ▾</a>
+              </div>
+            </div>
+            <div id="screener-extra">
+              <details class="maths-details" id="screener-maths">
+                <summary>See the maths ▾ <span class="summary-hint">all stored metrics for this stock</span></summary>
+                <dl class="details-list screener-list" id="screener-details"></dl>
+                <div class="screener-footnotes">
+                  <p>Returns use calendar lookbacks (1M/1Y/5Y) from the as-of date, taking the first trading day on or after the target date only if within 7 days; the actual start date is shown. Max drawdown uses a fixed 1-year window. Returns and drawdown are not available across a demerger; volatility, beta and VaR/CVaR exclude only that one return and carry a note. Beta uses trailing 252 aligned log returns against ^NSEI.</p>
+                  <p>VaR and CVaR are GBM model estimates (95%, 20 trading days, 10,000 simulations, seed 42, drift 0), identical to the default <code>/forecast</code> run. Positive values indicate estimated loss relative to the last available price, not a maximum possible loss.</p>
+                </div>
+              </details>
 
+              <div class="screener-notes-block" id="screener-notes-block" hidden>
+                <h3 class="panel-heading">Unavailable values &amp; event notes</h3>
+                <ul class="note-list" id="screener-notes-list"></ul>
+              </div>
+            </div>
+          </section>
+        </div>
+      </div>
+
+      <!-- 3. Price history + forecast chart (combined) -->
       <section class="panel chart-panel" id="prices-panel" data-view="stock" aria-labelledby="prices-title">
         <div class="panel-header panel-header-row">
           <div>
-            <p class="section-index">03</p>
-            <h2 id="prices-title" class="section-title">Historical adjusted close</h2>
-            <p class="panel-subtitle">Observed daily adjusted-close prices from stored market data. Not a live quote.</p>
+            <p class="eyebrow" id="prices-title">PRICE HISTORY &amp; MODEL RANGE</p>
+            <p class="panel-subtitle">Observed daily adjusted closes, then the simulated range from the last stored price. Not a live quote or a promise.</p>
           </div>
-          <div class="meta-pill" id="prices-meta">No data loaded yet</div>
+          <div class="chart-legend-plain">
+            <span class="legend-key legend-history">Price history</span>
+            <span class="legend-key legend-forecast">Model median</span>
+            <span class="legend-key legend-band">Likely range (9 of 10)</span>
+          </div>
         </div>
         <div id="prices-status" class="status" role="status" aria-live="polite"></div>
-        <div class="chart-wrap" id="prices-chart-wrap">
-          <canvas id="prices-chart" aria-label="Historical adjusted close price chart" role="img"></canvas>
-        </div>
-      </section>
-
-      <section class="panel" id="forecast-controls-panel" data-view="stock" aria-labelledby="forecast-controls-title">
-        <div class="panel-header">
-          <div>
-            <p class="section-index">04</p>
-            <h2 id="forecast-controls-title" class="section-title">Forecast controls</h2>
-            <p class="panel-subtitle">Choose the model and horizon, then run a simulated price range for the selected ticker.</p>
-          </div>
-        </div>
-        <div class="controls-grid controls-grid-forecast">
-          <div class="field field-model">
-            <label for="model-select">Simulation model</label>
-            <select id="model-select" name="model">
-              <option value="gbm" selected>GBM (default benchmark)</option>
-              <option value="garch">GARCH(1,1) — variance-target QMLE (optional)</option>
-            </select>
-            <p class="field-hint">GBM is the default benchmark. GARCH(1,1) is optional and not a superior model.</p>
-          </div>
-          <div class="field field-days">
-            <label for="days-input">Forecast horizon (trading days)</label>
-            <div class="inline-input">
-              <input id="days-input" name="days" type="number" min="1" max="60" value="20" inputmode="numeric">
-              <button type="button" id="run-forecast-btn" class="primary-btn">Run forecast</button>
-            </div>
-            <p class="field-hint">Allowed range: 1–60 trading days. Default: 20.</p>
-          </div>
-        </div>
-      </section>
-
-      <section class="panel chart-panel chart-panel-primary" id="forecast-panel" data-view="stock" aria-labelledby="forecast-title">
-        <div class="panel-header panel-header-row">
-          <div>
-            <p class="section-index">05</p>
-            <h2 id="forecast-title" class="section-title">Simulated price range</h2>
-            <p class="panel-subtitle">Model-based fan chart showing p05/p25/p50/p75/p95 outcomes from the selected C++ simulation engine. The range starts from the last available price.</p>
-          </div>
-          <div class="meta-pill" id="forecast-meta">No forecast run yet</div>
-        </div>
-        <div id="forecast-status" class="status" role="status" aria-live="polite"></div>
-        <div class="chart-wrap chart-wrap-forecast" id="forecast-chart-wrap">
-          <canvas id="forecast-chart" aria-label="Forecast fan chart showing simulated price ranges" role="img"></canvas>
+        <div class="chart-wrap chart-wrap-main" id="prices-chart-wrap">
+          <canvas id="prices-chart" aria-label="Historical adjusted close price and forecast range chart" role="img"></canvas>
         </div>
         <div class="chart-footer">
-          <p class="chart-note" id="forecast-seed-note">
+          <p class="chart-note" id="merged-chart-note">
             <span class="note-marker" aria-hidden="true"></span>
-            Fixed random seed (default 42): identical inputs produce the same simulated range.
+            Stored history and simulated days use different time scales; the divider marks the last stored price where the fan begins.
           </p>
-          <p class="chart-note chart-note-muted">
-            The median is a model output, not a target price.
+          <p class="chart-note chart-note-muted" id="forecast-seed-note">
+            <span class="note-marker" aria-hidden="true"></span>
+            Seed 42 gives identical ranges for identical inputs; the median is a model output, not a target price.
           </p>
         </div>
       </section>
 
+      <!-- 6. Forecast summary & 7. Assumptions (collapsed maths) -->
       <section class="grid-two" id="stock-details-grid" data-view="stock" aria-label="Summary and assumptions">
         <section class="panel" id="summary-panel" aria-labelledby="summary-title">
-          <div class="panel-header">
-            <p class="section-index">06</p>
-            <h2 id="summary-title" class="section-title">Forecast summary and inputs</h2>
-            <p class="panel-subtitle">Plain-language interpretation of the selected simulation run.</p>
-          </div>
-          <div id="summary-text" class="summary-text">
+          <p class="eyebrow" id="summary-title">HOW RELIABLE IS THIS?</p>
+          <h2 class="section-heading-serif">Tested on past data</h2>
+          <p class="reliability-tested" id="reliability-tested-card">Tested with GBM on 10 stocks, 20 days ahead</p>
+          <div class="summary-text" id="summary-text">
             Run a forecast to see a summary.
           </div>
-          <p id="garch-near-gbm-note" class="garch-near-gbm-note" role="note" hidden></p>
-          <dl class="details-list" id="summary-details">
-            <div class="details-row"><dt>Starting price (S0)</dt><dd id="detail-s0" class="value-mono">—</dd></div>
-            <div class="details-row"><dt>Annualized volatility (sigma)</dt><dd id="detail-sigma" class="value-mono">—</dd></div>
-            <div class="details-row"><dt>Annualized drift (mu)</dt><dd id="detail-mu" class="value-mono">—</dd></div>
-            <div class="details-row"><dt>Trading days simulated</dt><dd id="detail-days" class="value-mono">—</dd></div>
-            <div class="details-row"><dt>Simulations</dt><dd id="detail-sims" class="value-mono">—</dd></div>
-            <div class="details-row"><dt>Last available data date</dt><dd id="detail-last-date" class="value-mono">—</dd></div>
-          </dl>
-
-          <div class="tail-risk-block">
-            <h3 class="panel-heading">Tail-risk estimates (95% of S0)</h3>
-            <dl class="details-list" id="tail-risk-details">
-              <div class="details-row"><dt>95% VaR (model estimate)</dt><dd id="detail-var-95" class="value-mono">—</dd></div>
-              <div class="details-row"><dt>95% CVaR (model estimate, average of worst 5%)</dt><dd id="detail-cvar-95" class="value-mono">—</dd></div>
-            </dl>
-            <p class="tail-risk-note">Positive values indicate estimated loss relative to the last available price. These are model estimates, not a maximum possible loss.</p>
+          <div class="reliability-stats" aria-label="Backtest reliability">
+            <div>
+              <span class="reliability-value value-mono">9/10</span>
+              <span class="reliability-label">overall</span>
+            </div>
+            <div>
+              <span class="reliability-value value-mono">8/10</span>
+              <span class="reliability-label">2026 only</span>
+            </div>
+            <a class="text-link" href="#method">See the maths ▾</a>
           </div>
+          <p id="garch-near-gbm-note" class="garch-near-gbm-note" role="note" hidden></p>
+          <details class="maths-details" id="forecast-maths">
+            <summary>See the maths ▾ <span class="summary-hint">run inputs and tail-risk estimates</span></summary>
+            <dl class="details-list" id="summary-details">
+              <div class="details-row"><dt>Starting price (S0)</dt><dd id="detail-s0" class="value-mono">—</dd></div>
+              <div class="details-row"><dt>Annualized volatility (sigma)</dt><dd id="detail-sigma" class="value-mono">—</dd></div>
+              <div class="details-row"><dt>Annualized drift (mu)</dt><dd id="detail-mu" class="value-mono">—</dd></div>
+              <div class="details-row"><dt>Trading days simulated</dt><dd id="detail-days" class="value-mono">—</dd></div>
+              <div class="details-row"><dt>Simulations</dt><dd id="detail-sims" class="value-mono">—</dd></div>
+              <div class="details-row"><dt>Last available data date</dt><dd id="detail-last-date" class="value-mono">—</dd></div>
+            </dl>
+            <div class="tail-risk-block">
+              <h3 class="panel-heading">Tail-risk estimates (95% of S0)</h3>
+              <dl class="details-list" id="tail-risk-details">
+                <div class="details-row"><dt>95% VaR (model estimate)</dt><dd id="detail-var-95" class="value-mono">—</dd></div>
+                <div class="details-row"><dt>95% CVaR (model estimate, average of worst 5%)</dt><dd id="detail-cvar-95" class="value-mono">—</dd></div>
+              </dl>
+              <p class="tail-risk-note">Positive values indicate estimated loss relative to the last available price. These are model estimates, not a maximum possible loss.</p>
+            </div>
+          </details>
         </section>
 
         <section class="panel" id="assumptions-panel" aria-labelledby="assumptions-title">
-          <div class="panel-header">
-            <p class="section-index">07</p>
-            <h2 id="assumptions-title" class="section-title">Model assumptions</h2>
-            <p class="panel-subtitle">Read before interpreting the range.</p>
-          </div>
+          <p class="eyebrow" id="assumptions-title">MODEL ASSUMPTIONS</p>
+          <h2 class="section-heading-serif">What this model cannot tell you</h2>
           <div class="warning-box" role="status" aria-live="polite">
-            <span class="warning-indicator" aria-hidden="true">!</span>
+            <span class="warning-indicator" aria-hidden="true">i</span>
             <span id="data-age-warning" class="warning-text">No forecast loaded yet. The forecast range starts from the last available stored price when you run it (not a live quote).</span>
           </div>
-          <div class="assumptions-box">
-            <h3 class="panel-heading">Current run assumptions</h3>
+          <details class="maths-details full-assumptions">
+            <summary>Full assumptions <span class="summary-hint">model details for this run</span></summary>
             <p id="assumptions-text" class="assumptions-text">
               Run a forecast to load the API assumptions for this run.
             </p>
-          </div>
+          </details>
           <div class="assumptions-box assumptions-box-muted">
-            <h3 class="panel-heading">Interpretation notes</h3>
             <ul class="note-list">
-              <li>Simulated ranges are statistical outputs, not guaranteed outcomes.</li>
-              <li>Historical observations and simulated outcomes are different kinds of information.</li>
-              <li>GBM is the default benchmark; GARCH(1,1) is optional and not presented as superior.</li>
+              <li>A range is a model outcome, not a promise or price target.</li>
+              <li>GBM assumes one yearly swing level and zero drift; real markets have jumps, changing volatility and news.</li>
+              <li>It does not use company announcements, earnings or fundamentals.</li>
+              <li>Returns and 1-year drawdown are left unavailable across demergers rather than shown as comparable numbers.</li>
+              <li>StockCast is not investment advice and makes no buy/sell calls.</li>
             </ul>
           </div>
         </section>
       </section>
 
-      <!-- Announcements section: shown only in Stock view -->
-      <section class="panel" id="announcements-section" data-view="stock" aria-labelledby="announcements-title">
-        <div class="panel-header panel-header-row">
-          <div>
-            <p class="section-index">08</p>
-            <h2 id="announcements-title" class="section-title">Announcements</h2>
-            <p class="panel-subtitle">NSE links for the selected stock. Opens NSE pages in a new tab.</p>
-          </div>
+      <!-- 8. Announcements (Stock view only) -->
+      <section class="panel announcements-band" id="announcements-section" data-view="stock" aria-labelledby="announcements-title">
+        <div class="announcements-head">
+          <h2 class="section-heading-serif" id="announcements-title">Company updates (external)</h2>
+          <p id="announcements-empty" class="status status-info">Select a stock to see announcement links.</p>
         </div>
-        <p id="announcements-empty" class="status status-info">Select a stock to see announcement links.</p>
         <div class="announcements-links" id="announcements-links">
           <!-- Links will be populated by JavaScript -->
         </div>
-        <p class="field-hint announcements-note">Links use the NSE symbol without <code>.NS</code> and URL-encode special characters (for example <code>M&amp;M</code>). NSE page structure may change; if a link does not resolve, use the symbol on NSE directly.</p>
+        <p class="field-hint announcements-note">Official NSE links (symbol without <code>.NS</code>, special characters URL-encoded). StockCast does not rewrite or summarise filings; NSE pages may change.</p>
       </section>
 
+      <!-- Screener view: Risk map (default) + Full table second tab -->
       <section class="panel screener-panel" id="screener-section" data-view="screener" aria-labelledby="screener-table-title" hidden>
         <div class="panel-header panel-header-row">
           <div>
-            <p class="section-index">01</p>
-            <h2 id="screener-table-title" class="section-title">Screener</h2>
-            <p class="panel-subtitle">All 50 stocks from the stored screener metrics. Sort any column or filter rows. Click a row to load that stock in the Stock view.</p>
+            <p class="eyebrow">SCREENER</p>
+            <h2 class="page-heading-serif" id="screener-table-title">Risk map</h2>
+            <p class="panel-subtitle">Compare how much each stock could swing in the next 20 trading days. Model estimates, not predictions or advice.</p>
           </div>
-          <div class="meta-pill" id="screener-table-meta">Metrics not loaded</div>
+          <div class="view-tablist" role="tablist" aria-label="Screener views">
+            <button type="button" class="tab-pill is-active" id="tab-risk-map" role="tab" aria-selected="true" aria-controls="risk-map-panel">Risk map</button>
+            <button type="button" class="tab-pill" id="tab-full-table" role="tab" aria-selected="false" aria-controls="full-table-panel">Full table ▸</button>
+          </div>
         </div>
         <div id="screener-table-status" class="status" role="status" aria-live="polite"></div>
 
@@ -301,207 +355,213 @@
         </div>
 
         <p id="screener-table-count" class="screener-table-count" role="status" aria-live="polite">Showing 0 of 0 stocks.</p>
+        <p class="meta-pill screener-asof" id="screener-table-meta">Metrics not loaded</p>
 
-        <div class="screener-table-wrap" id="screener-table-wrap" tabindex="0" role="region" aria-label="Screener metrics table, scroll horizontally on small screens">
-          <table class="screener-table">
-            <thead>
-              <tr>
-                <th scope="col" aria-sort="ascending">
-                  <button type="button" class="screener-sort-btn" data-sort-key="ticker">Ticker <span class="sort-indicator" aria-hidden="true">↑</span></button>
-                </th>
-                <th scope="col" class="num-col" aria-sort="none">
-                  <button type="button" class="screener-sort-btn" data-sort-key="return_1m">1M % <span class="sort-indicator" aria-hidden="true">↕</span></button>
-                </th>
-                <th scope="col" class="num-col" aria-sort="none">
-                  <button type="button" class="screener-sort-btn" data-sort-key="return_1y">1Y % <span class="sort-indicator" aria-hidden="true">↕</span></button>
-                </th>
-                <th scope="col" class="num-col" aria-sort="none">
-                  <button type="button" class="screener-sort-btn" data-sort-key="return_5y">5Y % <span class="sort-indicator" aria-hidden="true">↕</span></button>
-                </th>
-                <th scope="col" class="num-col" aria-sort="none">
-                  <button type="button" class="screener-sort-btn" data-sort-key="volatility_ann">Ann. vol % <span class="sort-indicator" aria-hidden="true">↕</span></button>
-                </th>
-                <th scope="col" class="num-col" aria-sort="none">
-                  <button type="button" class="screener-sort-btn" data-sort-key="max_drawdown_1y">1Y max DD % <span class="sort-indicator" aria-hidden="true">↕</span></button>
-                </th>
-                <th scope="col" class="num-col" aria-sort="none">
-                  <button type="button" class="screener-sort-btn" data-sort-key="beta_nifty50">Beta (N50) <span class="sort-indicator" aria-hidden="true">↕</span></button>
-                </th>
-                <th scope="col" class="num-col" aria-sort="none">
-                  <button type="button" class="screener-sort-btn" data-sort-key="var_95_20d_pct">20d VaR 95% % <span class="sort-indicator" aria-hidden="true">↕</span></button>
-                </th>
-                <th scope="col" class="num-col" aria-sort="none">
-                  <button type="button" class="screener-sort-btn" data-sort-key="cvar_95_20d_pct">20d CVaR 95% % <span class="sort-indicator" aria-hidden="true">↕</span></button>
-                </th>
-              </tr>
-            </thead>
-            <tbody id="screener-table-body"></tbody>
-          </table>
+        <!-- Risk map tab panel -->
+        <div id="risk-map-panel" role="tabpanel" aria-labelledby="tab-risk-map">
+          <div class="risk-map-legend">
+            <span class="eyebrow">MARKED BY HOW MUCH IT COULD DROP IN A BAD 20-DAY SIMULATION (VaR 95%)</span>
+            <div class="opacity-key" aria-label="Opacity tiers from lower to higher estimated loss, plus the CVaR tick">
+              <span><i class="swatch tier-1" aria-hidden="true"></i> Lower</span>
+              <span><i class="swatch tier-2" aria-hidden="true"></i> Medium</span>
+              <span><i class="swatch tier-3" aria-hidden="true"></i> Higher</span>
+              <span><i class="swatch cvar-tick" aria-hidden="true"></i> CVaR (average of the worst 1 in 20)</span>
+            </div>
+            <p class="legend-explain">Position + number + opacity carry the meaning.</p>
+          </div>
+          <div class="risk-map-head">
+            <span></span>
+            <span><button type="button" class="screener-sort-btn" data-sort-key="var_95_20d_pct">20d VaR <span class="sort-indicator" aria-hidden="true">↕</span></button></span>
+            <span><button type="button" class="screener-sort-btn" data-sort-key="cvar_95_20d_pct">Avg. worst 1 in 20 (CVaR) <span class="sort-indicator" aria-hidden="true">↕</span></button></span>
+            <span><button type="button" class="screener-sort-btn" data-sort-key="volatility_ann">Swings/yr <span class="sort-indicator" aria-hidden="true">↕</span></button></span>
+            <span><button type="button" class="screener-sort-btn" data-sort-key="beta_nifty50">Beta <span class="sort-indicator" aria-hidden="true">↕</span></button></span>
+            <span><button type="button" class="screener-sort-btn" data-sort-key="return_1y">1Y return <span class="sort-indicator" aria-hidden="true">↕</span></button></span>
+          </div>
+          <div id="risk-map-body" class="risk-map-body"></div>
+          <div class="risk-map-how">
+            <p class="eyebrow">HOW TO READ THIS</p>
+            <p>Bars show model bad-case 20-day loss (VaR 95%) over 20 trading days, 10,000 simulations, seed 42 — the same estimate you get on the stock screen. “Avg. worst 1 in 20” is CVaR. Swings, beta and 1-year return come from stored prices. Click a ticker to open its stock screen.</p>
+            <button type="button" class="text-link" id="risk-map-full-table-link">Full table ▸</button>
+          </div>
+        </div>
+
+        <!-- Full table tab panel -->
+        <div id="full-table-panel" role="tabpanel" aria-labelledby="tab-full-table" hidden>
+          <div class="screener-table-wrap" id="screener-table-wrap" tabindex="0" role="region" aria-label="Screener metrics table, scroll horizontally on small screens">
+            <table class="screener-table">
+              <thead>
+                <tr>
+                  <th scope="col" aria-sort="ascending">
+                    <button type="button" class="screener-sort-btn" data-sort-key="ticker">Ticker <span class="sort-indicator" aria-hidden="true">↑</span></button>
+                  </th>
+                  <th scope="col" class="num-col" aria-sort="none">
+                    <button type="button" class="screener-sort-btn" data-sort-key="return_1m">1M % <span class="sort-indicator" aria-hidden="true">↕</span></button>
+                  </th>
+                  <th scope="col" class="num-col" aria-sort="none">
+                    <button type="button" class="screener-sort-btn" data-sort-key="return_1y">1Y % <span class="sort-indicator" aria-hidden="true">↕</span></button>
+                  </th>
+                  <th scope="col" class="num-col" aria-sort="none">
+                    <button type="button" class="screener-sort-btn" data-sort-key="return_5y">5Y % <span class="sort-indicator" aria-hidden="true">↕</span></button>
+                  </th>
+                  <th scope="col" class="num-col" aria-sort="none">
+                    <button type="button" class="screener-sort-btn" data-sort-key="volatility_ann">Ann. vol % <span class="sort-indicator" aria-hidden="true">↕</span></button>
+                  </th>
+                  <th scope="col" class="num-col" aria-sort="none">
+                    <button type="button" class="screener-sort-btn" data-sort-key="max_drawdown_1y">1Y max DD % <span class="sort-indicator" aria-hidden="true">↕</span></button>
+                  </th>
+                  <th scope="col" class="num-col" aria-sort="none">
+                    <button type="button" class="screener-sort-btn" data-sort-key="beta_nifty50">Beta (N50) <span class="sort-indicator" aria-hidden="true">↕</span></button>
+                  </th>
+                  <th scope="col" class="num-col" aria-sort="none">
+                    <button type="button" class="screener-sort-btn" data-sort-key="var_95_20d_pct">20d VaR 95% % <span class="sort-indicator" aria-hidden="true">↕</span></button>
+                  </th>
+                  <th scope="col" class="num-col" aria-sort="none">
+                    <button type="button" class="screener-sort-btn" data-sort-key="cvar_95_20d_pct">20d CVaR 95% % <span class="sort-indicator" aria-hidden="true">↕</span></button>
+                  </th>
+                </tr>
+              </thead>
+              <tbody id="screener-table-body"></tbody>
+            </table>
+          </div>
+          <div class="screener-footnotes">
+            <p>Values are pre-computed from stored adjusted closes (as-of date shown above). “Not available” means the metric cannot be shown for that stock; it is never displayed as a partial number and always sorts last. Reasons are shown in cell tooltips and listed below when present in the current view.</p>
+          </div>
         </div>
 
         <div class="screener-notes-block" id="screener-table-notes-block" hidden>
-          <h3 class="panel-heading">Unavailable values in the current view</h3>
-          <ul class="note-list" id="screener-table-notes"></ul>
-        </div>
-
-        <div class="screener-footnotes">
-          <p>Values are pre-computed from stored adjusted closes (as-of date shown above). “Not available” means the metric cannot be shown for that stock; it is never displayed as a partial number and always sorts last. Reasons are shown in cell tooltips and listed above when present in the current view.</p>
+          <p class="eyebrow">UNAVAILABLE VALUES (LISTED SEPARATELY, NEVER FILLED IN)</p>
+          <p class="notes-explain">Returns and 1-year drawdown are not comparable across a demerger and are shown as “—” with the actual reason. Volatility, beta, VaR and CVaR exclude only that one return and carry a note.</p>
+          <div id="screener-table-notes"></div>
         </div>
       </section>
 
-      <!-- Method and results view section -->
-      <section class="panel" id="method-section" data-view="method" aria-labelledby="method-title" hidden>
-        <div class="panel-header panel-header-row">
-          <div>
-            <p class="section-index">01</p>
-            <h2 id="method-title" class="section-title">Method and results</h2>
-            <p class="panel-subtitle">Model comparison, backtest context, and limitations. Historical results are not a guarantee of future behavior.</p>
-          </div>
-        </div>
+      <!-- Method view -->
+      <section class="panel method-panel" id="method-section" data-view="method" aria-labelledby="method-title" hidden>
+        <p class="eyebrow">METHOD</p>
+        <h2 class="page-heading-serif" id="method-title">How we test the forecast</h2>
+        <p class="panel-subtitle">Plain language first, with the real term in small type beside it. GBM is the default benchmark; GARCH and Merton are optional comparisons.</p>
+
         <div class="method-content">
-          <div class="method-block">
-            <h3 class="panel-heading">Evaluation criteria (pre-fixed)</h3>
-            <p class="method-text">A challenger model would be adopted only if it passed all three criteria: (1) 90% coverage within ±2 percentage points of 90%, (2) interval score lower than GBM, and (3) breach-day CVaR gap smaller than GBM. Merton was evaluated on 920 aligned origins and failed 2 of 3.</p>
-            <div class="criteria-summary" aria-label="Merton evaluation criteria summary (920 aligned origins)">
-              <div class="criteria-pill" data-criterion="1">
-                <span class="criterion-number">1</span>
-                <span class="criterion-desc">90% coverage within ±2pp of 90%</span>
-                <span class="criterion-result not-passed">Not passed</span>
-                <span class="criterion-value">Merton 87.83% (outside ±2pp). Re-scored GBM on same 920 origins: 89.24%.</span>
-              </div>
-              <div class="criteria-pill" data-criterion="2">
-                <span class="criterion-number">2</span>
-                <span class="criterion-desc">Interval score lower than GBM</span>
-                <span class="criterion-result not-passed">Not passed</span>
-                <span class="criterion-value">Merton 29.06% vs GBM 28.86% (+0.20pp, worse). Lower is better.</span>
-              </div>
-              <div class="criteria-pill" data-criterion="3">
-                <span class="criterion-number">3</span>
-                <span class="criterion-desc">CVaR gap smaller than GBM</span>
-                <span class="criterion-result passed">Passed</span>
-                <span class="criterion-value">Merton 1.10% vs GBM 1.76% (smaller gap). Breach counts are unpaired (59 vs 52).</span>
-              </div>
-              <p class="criteria-note">Merton passed 1/3 criteria. GBM remains the default benchmark.</p>
-            </div>
-          </div>
+          <section class="method-block">
+            <p class="eyebrow">01  BACKTEST ON PAST DATA</p>
+            <h3 class="section-heading-serif">We hid the future, then checked the range</h3>
+            <p class="method-text">On 1,930 past dates across 10 NSE stocks, we used only prices up to that date to simulate 20 trading days ahead (10,000 simulations each). The price landed inside the shaded 9-in-10 range 90.21% of the time. The median guess did not beat simply saying “no change” (Median MAPE 4.7336%; interval score 26.6235% of S0).</p>
+            <p class="method-source value-mono">Walk-forward backtest · 20 trading days · 1,930 origins · RESULTS.md</p>
+            <details class="maths-details">
+              <summary>See the maths ▾</summary>
+              <dl class="details-list">
+                <div class="details-row"><dt>90% interval coverage</dt><dd class="value-mono">90.21% (1,741 / 1,930)</dd></div>
+                <div class="details-row"><dt>50% interval coverage</dt><dd class="value-mono">51.45%</dd></div>
+                <div class="details-row"><dt>Median MAPE</dt><dd class="value-mono">4.7336% (no-change 4.7264%)</dd></div>
+                <div class="details-row"><dt>Interval score (% of S0, lower is better)</dt><dd class="value-mono">26.6235%</dd></div>
+                <div class="details-row"><dt>Tails (90% band)</dt><dd class="value-mono">3.73% below p05 / 6.06% above p95</dd></div>
+                <div class="details-row"><dt>2026 (reported separately)</dt><dd class="value-mono">83.41% (410 origins; partial year, not used for tuning)</dd></div>
+              </dl>
+              <p class="method-note">Source: <code>RESULTS.md</code> (GBM Engine Results, run date 2026-12-22). Drift 0.0, trailing 252-day adjusted-close volatility (no lookahead). Historical calibration does not guarantee future behavior.</p>
+            </details>
+          </section>
 
-          <div class="method-block">
-            <h3 class="panel-heading">GBM vs Merton (same 920 origins only)</h3>
-            <p class="method-text">This comparison uses the aligned 920-origin Merton backtest (2024-12-24 to 2026-10-27). Merton was measured on different dates than the 1,930-origin GBM/GARCH published backtest; figures below are only the same-origin comparison.</p>
-            <div class="model-comparison">
-              <div class="metric-card">
-                <p class="metric-label">GBM (same 920 origins)</p>
-                <p class="metric-value">89.24%</p>
-                <p class="metric-detail">90% coverage (p05–p95)</p>
-              </div>
-              <div class="metric-card">
-                <p class="metric-label">GBM interval score (same 920)</p>
-                <p class="metric-value">28.86%</p>
-                <p class="metric-detail">Lower is better</p>
-              </div>
-              <div class="metric-card">
-                <p class="metric-label">GBM CVaR gap (same 920)</p>
-                <p class="metric-value">1.76%</p>
-                <p class="metric-detail">Breach-day gap (unpaired; 52 breaches)</p>
-              </div>
-            </div>
-            <div class="model-comparison method-comparison-secondary">
-              <div class="metric-card">
-                <p class="metric-label">Merton (920 origins)</p>
-                <p class="metric-value">87.83%</p>
-                <p class="metric-detail">90% coverage (outside ±2pp of 90%)</p>
-              </div>
-              <div class="metric-card">
-                <p class="metric-label">Merton interval score</p>
-                <p class="metric-value">29.06%</p>
-                <p class="metric-detail">Higher/worse than GBM 28.86%</p>
-              </div>
-              <div class="metric-card">
-                <p class="metric-label">Merton CVaR gap</p>
-                <p class="metric-value">1.10%</p>
-                <p class="metric-detail">Smaller gap; 59 breaches (unpaired)</p>
-              </div>
-            </div>
-            <p class="method-note">Source: <code>MERTON_RESULTS.md</code> (run 2026-12-23). Merton engine/estimator/verification/backtest artifacts remain; Merton was not integrated into the API/dashboard and is not adopted.</p>
-          </div>
+          <section class="method-block">
+            <p class="eyebrow">02  OPTIONAL GARCH COMPARISON</p>
+            <h3 class="section-heading-serif">Changing volatility over time did not help</h3>
+            <p class="method-text">GARCH(1,1) lets volatility change over time. Tested on the same 1,930 dates, both GARCH estimators gave a slightly higher average interval score than GBM (26.7007% and 26.6415% vs 26.6235% of S0). Under the rule fixed before testing, neither beats GBM, so GBM stays the default.</p>
+            <p class="method-source value-mono">GARCH vs GBM · same 1,930 origins · GARCH_RESULTS.md</p>
+            <details class="maths-details">
+              <summary>See the maths ▾</summary>
+              <dl class="details-list">
+                <div class="details-row"><dt>90% interval coverage — GBM</dt><dd class="value-mono">90.21% (1,741 / 1,930)</dd></div>
+                <div class="details-row"><dt>Full QMLE — coverage / interval score</dt><dd class="value-mono">86.74% / 26.7007%</dd></div>
+                <div class="details-row"><dt>Variance-target QMLE (dashboard path)</dt><dd class="value-mono">89.12% / 26.6415%</dd></div>
+                <div class="details-row"><dt>Decision</dt><dd>Neither variant passed the pre-fixed rule</dd></div>
+              </dl>
+              <p class="method-note">Source: <code>GARCH_RESULTS.md</code> (run date 2026-12-22). GARCH(1,1) is available as an optional dashboard model and is not presented as superior.</p>
+            </details>
+          </section>
 
-          <div class="method-block">
-            <h3 class="panel-heading">GBM published backtest (1,930 origins, separate)</h3>
-            <p class="method-text">This is the published GBM walk-forward backtest. It is <strong>not</strong> the same origin set as the Merton comparison above.</p>
-            <div class="backtest-layout">
-              <div class="backtest-metrics" aria-label="GBM published backtest metrics">
-                <div class="metric-card">
-                  <p class="metric-label">90% interval coverage</p>
-                  <p class="metric-value">90.21%</p>
-                  <p class="metric-detail">1,741 / 1,930 origins inside p05–p95</p>
-                </div>
-                <div class="metric-card">
-                  <p class="metric-label">50% interval coverage</p>
-                  <p class="metric-value">51.45%</p>
-                  <p class="metric-detail">Observed historical coverage</p>
-                </div>
-                <div class="metric-card">
-                  <p class="metric-label">Median MAPE</p>
-                  <p class="metric-value">4.7336%</p>
-                  <p class="metric-detail">No-change MAPE: 4.7264%</p>
-                </div>
-                <div class="metric-card">
-                  <p class="metric-label">Tails (90% band)</p>
-                  <p class="metric-value metric-value-small">3.73% / 6.06%</p>
-                  <p class="metric-detail">Below p05 / above p95</p>
-                </div>
-              </div>
-              <div class="backtest-copy">
-                <p class="backtest-text">
-                  <strong>Source:</strong> <code>RESULTS.md</code> (GBM Engine Results, run date 2026-12-22). Walk-forward backtest on 10 NSE stocks, 20-trading-day horizon, 5-day step, 1,930 backtest origins, 10,000 simulations per origin, period 2021-12-01 to 2026-11-30. Drift 0.0, trailing 252-day adjusted-close volatility (no lookahead).
-                </p>
-                <ul class="backtest-list">
-                  <li><strong>Calibration:</strong> 90% band coverage was 90.2073% and 50% band coverage was 51.4508%.</li>
-                  <li><strong>Median accuracy:</strong> Median MAPE was 4.7336%, which did not outperform the no-change baseline MAPE of 4.7264%.</li>
-                  <li><strong>2026 (reported separately):</strong> 83.4% (83.4146%, 410 origins; partial-year sample, not used for tuning). Source: <code>RESULTS.md</code>.</li>
-                  <li><strong>Interpretation:</strong> The simulated range was reasonably calibrated on this historical test, but it remains a model range, not a prediction.</li>
-                </ul>
-              </div>
+          <section class="method-block method-block-table">
+            <p class="eyebrow">03  GBM VS MERTON (SAME 920 DATES)</p>
+            <h3 class="section-heading-serif">Adding sudden jumps did not beat the baseline</h3>
+            <p class="method-text">Merton adds sudden jumps to GBM. On the same 920 later dates for both models, Merton passed 1 of 3 fixed criteria, so GBM remains the default. These 920 dates are a later subset of the 1,930-origin table above.</p>
+            <div class="method-table-wrap" role="region" aria-label="GBM vs Merton on the same 920 origins" tabindex="0">
+              <table class="method-table">
+                <thead>
+                  <tr>
+                    <th scope="col">METRIC (920 ALIGNED ORIGINS)</th>
+                    <th scope="col" class="num-col">GBM</th>
+                    <th scope="col" class="num-col">MERTON</th>
+                    <th scope="col">RESULT</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td>90% range covered often enough (88%–92%)</td>
+                    <td class="num-col value-mono">89.24%</td>
+                    <td class="num-col value-mono">87.83%</td>
+                    <td>GBM pass · Merton fails</td>
+                  </tr>
+                  <tr>
+                    <td>Median error</td>
+                    <td class="num-col value-mono">4.9935%</td>
+                    <td class="num-col value-mono">4.9885%</td>
+                    <td>Essentially tied</td>
+                  </tr>
+                  <tr>
+                    <td>Interval score (% of S0, lower is better)</td>
+                    <td class="num-col value-mono">28.8617%</td>
+                    <td class="num-col value-mono">29.0652%</td>
+                    <td>Merton worse</td>
+                  </tr>
+                  <tr>
+                    <td>CVaR gap on breach days (% of S0)</td>
+                    <td class="num-col value-mono">1.7573%</td>
+                    <td class="num-col value-mono">1.0971%</td>
+                    <td>Merton better</td>
+                  </tr>
+                  <tr>
+                    <td>Overall by fixed rule (all 3 needed)</td>
+                    <td class="num-col value-mono">—</td>
+                    <td class="num-col value-mono">1 of 3</td>
+                    <td>Merton not adopted</td>
+                  </tr>
+                </tbody>
+              </table>
             </div>
-          </div>
+            <p class="method-source">Measured on 920 later origins (origin_index ≥ 756), different dates from the 1,930-origin GBM/GARCH table above. <code>MERTON_RESULTS.md</code> · Merton figures on this page are from that report.</p>
+            <details class="maths-details">
+              <summary>See the maths ▾</summary>
+              <p class="method-note">Pre-fixed criteria: (1) 90% coverage within ±2 percentage points of 90%, (2) interval score lower than GBM, (3) breach-day CVaR gap smaller than GBM. Merton passed criterion 3 only; breach counts are unpaired (59 vs 52). Merton engine/estimator/verification/backtest artifacts remain, but Merton was not integrated into the API/dashboard and is not adopted.</p>
+            </details>
+          </section>
 
-          <div class="method-block">
-            <h3 class="panel-heading">GARCH(1,1) comparison (optional, not adopted)</h3>
-            <p class="method-text">GARCH(1,1) was tested as an optional challenger. It was not adopted as a superior model. Source: <code>GARCH_RESULTS.md</code> (run date 2026-12-22).</p>
-            <ul class="backtest-list">
-              <li><strong>Full QMLE:</strong> 86.74% coverage (1,674/1,930), interval score 30.1140% (worse than GBM).</li>
-              <li><strong>Variance-target QMLE (dashboard path):</strong> 90.98% coverage (1,756/1,930, within ±2pp), but interval score 26.9677% was worse than GBM 26.6235%.</li>
-              <li><strong>Decision:</strong> Neither GARCH variant passed the pre-fixed criterion. GBM remains default.</li>
-            </ul>
-          </div>
-
-          <div class="method-block">
-            <h3 class="panel-heading">Limitations</h3>
-            <ul class="backtest-list">
-              <li>Simulated ranges are statistical model outputs, not predictions, targets, or investment advice.</li>
-              <li>Historical calibration does not guarantee future behavior; regimes can change.</li>
-              <li>GBM assumes constant volatility and log-normal returns; real markets can have jumps, fat tails, and volatility clustering.</li>
-              <li>Merton was evaluated on 920 aligned origins (different dates than the 1,930-origin GBM/GARCH table); comparisons are only valid within the same-origin table.</li>
+          <section class="method-block">
+            <p class="eyebrow">04  LIMITATIONS</p>
+            <h3 class="section-heading-serif">What this model cannot tell you</h3>
+            <ul class="method-limitations">
+              <li>A range is a model outcome, not a promise or price target.</li>
+              <li>The model assumes one yearly swing level (GBM) and zero drift; real markets have sudden jumps, changing volatility and news.</li>
+              <li>It does not use company announcements, earnings or fundamentals.</li>
+              <li>Returns and 1-year drawdown are left unavailable across demergers rather than shown as comparable numbers.</li>
               <li>Stored adjusted closes are not live quotes; forecasts start from the last available stored price.</li>
+              <li>StockCast is not investment advice and makes no buy/sell calls.</li>
             </ul>
-          </div>
+          </section>
 
-          <p class="disclaimer-small">All simulated ranges are model estimates, not predictions or investment advice.</p>
+          <p class="disclaimer-small">No buy/sell calls. All simulated ranges are model estimates, not promises or investment advice.</p>
         </div>
       </section>
 
     </main>
 
     <footer class="footer">
-      <p>StockCast local research dashboard. Data and simulations are for analysis and learning only.</p>
-      <p class="footer-muted">Not investment advice. Forecasts start from the last available stored price.</p>
+      <p>StockCast is a statistical model, not investment advice. Ranges show model outcomes, not promises.</p>
+      <p class="footer-muted">Forecasts start from the last available stored price, not a live quote.</p>
     </footer>
   </div>
 
   <!-- Chart.js is vendored locally (exact version recorded in frontend/vendor/VERSION.txt). -->
   <script src="/static/vendor/chart.umd.min.js"></script>
-  <script src="/static/js/api.js?v=8"></script>
-  <script src="/static/js/charts.js?v=8"></script>
-  <script src="/static/js/app.js?v=8"></script>
+  <script src="/static/js/api.js?v=9"></script>
+  <script src="/static/js/charts.js?v=9"></script>
+  <script src="/static/js/app.js?v=9"></script>
 </body>
 </html>
