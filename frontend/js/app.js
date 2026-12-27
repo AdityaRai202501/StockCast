@@ -119,6 +119,7 @@
     latestPriceDate: null,
     latestPriceValue: null,
     latestCurrency: "",
+    latestPriceTicker: "",
     pricesRequestId: 0,
     forecastRequestId: 0,
     pricesController: null,
@@ -128,7 +129,11 @@
     screenerSortKey: "ticker",
     screenerSortDir: "asc",
     selectedTicker: "",
-    screenerTab: "risk-map"
+    screenerTab: "risk-map",
+    stockTransitionToken: 0,
+    stockTransitionAnims: [],
+    stockTransitionUntil: 0,
+    stockDisplayTicker: null
   };
 
   function setText(element, text) {
@@ -157,9 +162,152 @@
     return Boolean(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
   }
 
+  // Stock-switch transition timings (ms). Keep in one place.
+  var STOCK_FADE_OUT_MS = 120;
+  var STOCK_FADE_IN_MS = 250;
+  var STOCK_FADE_STAGGER_MS = 50;
+  var STOCK_FADE_RISE_PX = 4;
+
+  function stockValueTargets() {
+    return [
+      { el: stockNameEl, stagger: 0 },
+      { el: lastPriceEl, stagger: 0 },
+      { el: lastPriceNoteEl, stagger: 0 },
+      { el: tileVolatility, stagger: 0 },
+      { el: tileVolatilityCopy, stagger: 0 },
+      { el: tileVar, stagger: 1 },
+      { el: tileVarCopy, stagger: 1 },
+      { el: tileCvarTerm, stagger: 1 },
+      { el: tileBeta, stagger: 2 },
+      { el: tileBetaCopy, stagger: 2 },
+      { el: tileReturn, stagger: 3 },
+      { el: outlookEyebrow, stagger: 0 },
+      { el: outlookHeadline, stagger: 0 },
+      { el: outlookCopy, stagger: 0 },
+      { el: outlookRange, stagger: 0 },
+      { el: outlookVarLabel, stagger: 0 },
+      { el: outlookVar, stagger: 0 },
+      { el: outlookCvar, stagger: 0 },
+      { el: forecastStartTag, stagger: 0 }
+    ].filter(function (item) { return !!item.el; });
+  }
+
+  function cancelStockValueTransition() {
+    state.stockTransitionToken += 1;
+    var anims = state.stockTransitionAnims || [];
+    anims.forEach(function (anim) {
+      try { anim.cancel(); } catch (e) {}
+    });
+    state.stockTransitionAnims = [];
+    stockValueTargets().forEach(function (item) {
+      item.el.style.opacity = "";
+      item.el.style.transform = "";
+      item.el.style.willChange = "";
+      item.el.removeAttribute("aria-hidden");
+    });
+    return state.stockTransitionToken;
+  }
+
+  function finishStockValueTransition(token) {
+    if (token !== state.stockTransitionToken) return;
+    var anims = state.stockTransitionAnims || [];
+    anims.forEach(function (anim) {
+      try { anim.cancel(); } catch (e) {}
+    });
+    state.stockTransitionAnims = [];
+    stockValueTargets().forEach(function (item) {
+      item.el.style.opacity = "";
+      item.el.style.transform = "";
+      item.el.style.willChange = "";
+      item.el.removeAttribute("aria-hidden");
+    });
+  }
+
+  function fadeSwapStockValues(applyValues) {
+    var targets = stockValueTargets();
+    if (prefersReducedMotion() || typeof Element === "undefined" || !Element.prototype.animate) {
+      var token = cancelStockValueTransition();
+      applyValues();
+      if (token === state.stockTransitionToken) cancelStockValueTransition();
+      return Promise.resolve();
+    }
+
+    // Capture current opacity before canceling any in-flight fade so an
+    // interrupted transition fades out smoothly from where it stands.
+    var startOpacities = targets.map(function (item) {
+      try {
+        var op = parseFloat(window.getComputedStyle(item.el).opacity);
+        return isFinite(op) ? op : 1;
+      } catch (e) {
+        return 1;
+      }
+    });
+
+    var token = cancelStockValueTransition();
+    state.stockTransitionUntil = performance.now() +
+      STOCK_FADE_OUT_MS + STOCK_FADE_IN_MS + 3 * STOCK_FADE_STAGGER_MS + 150;
+    var outAnims = [];
+
+    // Screen readers see the settled value once: hide intermediate faded states.
+    targets.forEach(function (item) { item.el.setAttribute("aria-hidden", "true"); });
+
+    targets.forEach(function (item, index) {
+      var el = item.el;
+      el.style.willChange = "opacity";
+      var anim = el.animate([
+        { opacity: startOpacities[index] },
+        { opacity: 0 }
+      ], { duration: STOCK_FADE_OUT_MS, easing: "ease-out", fill: "forwards" });
+      outAnims.push(anim);
+      state.stockTransitionAnims.push(anim);
+    });
+
+    return Promise.all(outAnims.map(function (anim) {
+      return anim.finished.catch(function () { return null; });
+    })).then(function () {
+      if (token !== state.stockTransitionToken) return;
+
+      // Swap only after old values have faded out.
+      applyValues();
+      if (token !== state.stockTransitionToken) return;
+
+      // Drop the fade-out fill animations once the new values are in place.
+      outAnims.forEach(function (anim) {
+        try { anim.cancel(); } catch (e) {}
+      });
+      state.stockTransitionAnims = [];
+
+      var inAnims = [];
+      targets.forEach(function (item) {
+        if (token !== state.stockTransitionToken) return;
+        var el = item.el;
+        var delay = (item.stagger || 0) * STOCK_FADE_STAGGER_MS;
+        el.style.willChange = "opacity, transform";
+        var anim = el.animate([
+          { opacity: 0, transform: "translateY(" + STOCK_FADE_RISE_PX + "px)" },
+          { opacity: 1, transform: "translateY(0px)" }
+        ], { duration: STOCK_FADE_IN_MS, delay: delay, easing: "ease-out", fill: "both" });
+        inAnims.push(anim);
+        state.stockTransitionAnims.push(anim);
+      });
+
+      return Promise.all(inAnims.map(function (anim) {
+        return anim.finished.catch(function () { return null; });
+      })).then(function () {
+        finishStockValueTransition(token);
+        targets.forEach(function (item) { item.el.removeAttribute("aria-hidden"); });
+      });
+    });
+  }
+
   // Re-trigger a subtle fade/slide when a displayed figure changes.
   function pulseValue(element) {
     if (!element || prefersReducedMotion()) return;
+    // Stock-switch transitions own their own opacity animation, including when
+    // an async price response lands just after the fade finishes.
+    if (state.stockTransitionAnims && state.stockTransitionAnims.length > 0) return;
+    if (performance.now() < (state.stockTransitionUntil || 0) &&
+        stockValueTargets().some(function (item) { return item.el === element; })) return;
     element.classList.remove("is-fresh");
     void element.offsetWidth;
     element.classList.add("is-fresh");
@@ -315,7 +463,7 @@
     setText(forecastStartTag, "+" + days + " trading days");
   }
 
-  function clearForecastView(message) {
+  function clearForecastView(message, skipOutlook) {
     chartsLib.updateForecastChart(priceChart, [], [], [], [], [], [], "");
     if (forecastChartWrap) hideChart(forecastChartWrap);
     setText(forecastMeta, "No forecast run yet");
@@ -334,7 +482,7 @@
     setText(dataAgeWarning, "No forecast loaded yet. The forecast range starts from the last available stored price when you run it (not a live quote).");
     var banner = document.getElementById("data-age-banner");
     if (banner) banner.hidden = true;
-    clearOutlook(message);
+    if (!skipOutlook) clearOutlook(message);
   }
 
   function showError(targetStatusElement, error, contextLabel) {
@@ -368,11 +516,35 @@
     hideChart(pricesChartWrap);
     setText(pricesMeta, "No data loaded yet");
     setStatus(pricesStatus, "Select a ticker to load price history.", "info");
+    if (state.stockDisplayTicker !== "__pending__") {
+      setText(lastPriceEl, "—");
+      setText(lastPriceNoteEl, "last stored close · not a live quote");
+    }
+  }
+
+  function applyPlaceholderStockValues(ticker) {
+    // Immediately clear stock-dependent values so one stock's numbers never
+    // appear under another stock's name while new data is still in flight.
+    if (state.latestPriceTicker !== ticker) {
+      state.latestPriceValue = null;
+      state.latestPriceDate = null;
+      state.latestCurrency = "";
+      state.latestPriceTicker = "";
+    }
+    state.stockDisplayTicker = ticker || null;
+    setText(stockNameEl, ticker || "Select a stock");
     setText(lastPriceEl, "—");
-    setText(lastPriceNoteEl, "last stored close · not a live quote");
+    setText(lastPriceNoteEl, ticker ? ticker + " · NSE · loading last stored close" : "last stored close · not a live quote");
+    [tileVolatility, tileVar, tileBeta, tileReturn].forEach(function (el) { setText(el, "—"); });
+    setText(tileCvarTerm, "Value at Risk (95%) · model estimate");
+    setText(tileVolatilityCopy, "Typical yearly price movement from stored prices.");
+    setText(tileVarCopy, "In 1 out of 20 simulations, the 20-day loss was at least this much.");
+    setText(tileBetaCopy, "Comparison with the Nifty 50 in the stored period.");
+    clearOutlook("Loading " + (ticker || "stock") + " — run a forecast to see a summary.");
   }
 
   function renderIdentity(ticker) {
+    if (state.stockDisplayTicker && state.stockDisplayTicker !== ticker) return;
     setText(stockNameEl, ticker || "Select a stock");
     if (!ticker) {
       setText(lastPriceEl, "—");
@@ -496,6 +668,7 @@
       state.latestPriceDate = lastDate;
       state.latestPriceValue = allPrices[allPrices.length - 1].adj_close;
       state.latestCurrency = fullData.currency || "";
+      state.latestPriceTicker = ticker;
       setHeaderDataDate(lastDate);
       renderIdentity(ticker);
 
@@ -803,6 +976,9 @@
 
   function renderScreener() {
     var ticker = selectedTicker();
+    if (state.stockDisplayTicker && state.stockDisplayTicker !== ticker) {
+      return; // Never paint one stock's metrics under another stock's name.
+    }
     if (!ticker) {
       hideStockSummary();
       clearStatus(screenerStatus);
@@ -1521,12 +1697,28 @@
 
   function wireEvents() {
     tickerSelect.addEventListener("change", function () {
+      var ticker = selectedTicker();
       renderReliabilityTested();
-      clearForecastView("Ticker changed. Run a forecast to see a summary.");
+      // Cancel any in-flight fade and mark the displayed ticker as pending
+      // BEFORE any DOM value swaps, so async responses cannot paint new
+      // numbers under the old stock's name.
+      cancelStockValueTransition();
+      state.stockDisplayTicker = "__pending__";
+      clearForecastView("Ticker changed. Run a forecast to see a summary.", true);
       clearStatus(forecastStatus);
-      renderScreener();
       loadPricesForSelectedInterval(true, true);
-      renderAnnouncementsLinks(selectedTicker());
+      renderAnnouncementsLinks(ticker);
+
+      // Fade old values out, swap to placeholders/latest values, fade in.
+      // Token check in fadeSwapStockValues() ignores late fades for earlier tickers.
+      fadeSwapStockValues(function () {
+        applyPlaceholderStockValues(ticker);
+        if (ticker !== selectedTicker()) return;
+        renderScreener();
+        if (isFiniteNumber(state.latestPriceValue)) {
+          renderIdentity(ticker);
+        }
+      });
     });
 
     if (modelSelect) {
@@ -1830,7 +2022,123 @@
     });
   }
 
+  function initAnimatedDetails() {
+    var detailsList = document.querySelectorAll("details.maths-details");
+    Array.prototype.forEach.call(detailsList, function (details) {
+      if (!details || details.dataset.animReady === "true") return;
+      details.dataset.animReady = "true";
+
+      var summary = details.querySelector("summary");
+      if (!summary) return;
+
+      // Wrap non-summary content so we can animate height/opacity.
+      var wrapper = document.createElement("div");
+      wrapper.className = "details-anim-content";
+      var kids = [];
+      Array.prototype.forEach.call(details.childNodes, function (node) {
+        if (node !== summary) kids.push(node);
+      });
+      kids.forEach(function (node) { wrapper.appendChild(node); });
+      details.appendChild(wrapper);
+
+      function setOpenClass() {
+        if (details.open) details.classList.add("is-open");
+        else details.classList.remove("is-open");
+      }
+      setOpenClass();
+
+      var anim = null;
+
+      function clearStyles() {
+        wrapper.style.height = "";
+        wrapper.style.opacity = "";
+        wrapper.style.overflow = "";
+      }
+
+      function animate(opening) {
+        if (prefersReducedMotion() || typeof wrapper.animate !== "function") {
+          if (anim) { try { anim.cancel(); } catch (e) {} anim = null; }
+          clearStyles();
+          details.open = opening;
+          setOpenClass();
+          return;
+        }
+
+        // Capture current visual state BEFORE canceling (cancel removes fill).
+        var startHeight = wrapper.getBoundingClientRect().height;
+        var startOpacity = 1;
+        try {
+          var cs = window.getComputedStyle(wrapper);
+          var op = parseFloat(cs.opacity);
+          if (isFinite(op)) startOpacity = op;
+        } catch (e) {}
+
+        if (anim) {
+          try { anim.cancel(); } catch (e2) {}
+          anim = null;
+        }
+
+        wrapper.style.overflow = "hidden";
+        wrapper.style.height = startHeight + "px";
+        wrapper.style.opacity = String(startOpacity);
+
+        if (opening) {
+          details.open = true;
+          setOpenClass();
+          var prevHeight = wrapper.style.height;
+          wrapper.style.height = "auto";
+          var endHeight = wrapper.getBoundingClientRect().height;
+          wrapper.style.height = prevHeight;
+          wrapper.offsetHeight; // force reflow
+          anim = wrapper.animate([
+            { height: startHeight + "px", opacity: startOpacity },
+            { height: endHeight + "px", opacity: 1 }
+          ], { duration: 250, easing: "ease-out" });
+          var openingAnim = anim;
+          anim.onfinish = function () {
+            if (anim !== openingAnim) return;
+            anim = null;
+            clearStyles();
+            details.open = true;
+            setOpenClass();
+          };
+        } else {
+          wrapper.offsetHeight; // force reflow
+          anim = wrapper.animate([
+            { height: startHeight + "px", opacity: startOpacity },
+            { height: "0px", opacity: 0 }
+          ], { duration: 250, easing: "ease-out" });
+          var closingAnim = anim;
+          anim.onfinish = function () {
+            if (anim !== closingAnim) return;
+            anim = null;
+            details.open = false;
+            setOpenClass();
+            clearStyles();
+          };
+        }
+      }
+
+      summary.addEventListener("click", function (event) {
+        if (prefersReducedMotion() || typeof wrapper.animate !== "function") {
+          return; // native toggle; 'toggle' event will sync class
+        }
+        event.preventDefault();
+        animate(!details.open);
+      });
+
+      // Keep open class in sync for native toggles (keyboard/reduced motion etc.)
+      details.addEventListener("toggle", function () {
+        if (!anim) {
+          setOpenClass();
+          clearStyles();
+        }
+      });
+    });
+  }
+
   function init() {
+    initAnimatedDetails();
     setIntervalButtons(state.selectedInterval);
     setDayButtons(daysInput.value);
     renderReliabilityTested();

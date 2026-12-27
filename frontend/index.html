@@ -191,7 +191,7 @@
             </div>
             <div id="screener-extra">
               <details class="maths-details" id="screener-maths">
-                <summary>See the maths ▾ <span class="summary-hint">all stored metrics for this stock</span></summary>
+                <summary>See the maths <span class="summary-arrow" aria-hidden="true">▾</span> <span class="summary-hint">all stored metrics for this stock</span></summary>
                 <dl class="details-list screener-list" id="screener-details"></dl>
                 <div class="screener-footnotes">
                   <p>Returns use calendar lookbacks (1M/1Y/5Y) from the as-of date, taking the first trading day on or after the target date only if within 7 days; the actual start date is shown. Max drawdown uses a fixed 1-year window. Returns and drawdown are not available across a demerger; volatility, beta and VaR/CVaR exclude only that one return and carry a note. Beta uses trailing 252 aligned log returns against ^NSEI.</p>
@@ -259,7 +259,7 @@
           </div>
           <p id="garch-near-gbm-note" class="garch-near-gbm-note" role="note" hidden></p>
           <details class="maths-details" id="forecast-maths">
-            <summary>See the maths ▾ <span class="summary-hint">run inputs and tail-risk estimates</span></summary>
+            <summary>See the maths <span class="summary-arrow" aria-hidden="true">▾</span> <span class="summary-hint">run inputs and tail-risk estimates</span></summary>
             <dl class="details-list" id="summary-details">
               <div class="details-row"><dt>Starting price (S0)</dt><dd id="detail-s0" class="value-mono">—</dd></div>
               <div class="details-row"><dt>Annualized volatility (sigma)</dt><dd id="detail-sigma" class="value-mono">—</dd></div>
@@ -287,7 +287,7 @@
             <span id="data-age-warning" class="warning-text">No forecast loaded yet. The forecast range starts from the last available stored price when you run it (not a live quote).</span>
           </div>
           <details class="maths-details full-assumptions">
-            <summary>Full assumptions <span class="summary-hint">model details for this run</span></summary>
+            <summary>Full assumptions <span class="summary-arrow" aria-hidden="true">▾</span> <span class="summary-hint">model details for this run</span></summary>
             <p id="assumptions-text" class="assumptions-text">
               Run a forecast to load the API assumptions for this run.
             </p>
@@ -448,7 +448,7 @@
             <p class="method-text">On 1,930 past dates across 10 NSE stocks, we used only prices up to that date to simulate 20 trading days ahead (10,000 simulations each). The price landed inside the shaded 9-in-10 range 90.21% of the time. The median guess did not beat simply saying “no change” (Median MAPE 4.7336%; interval score 26.6235% of S0).</p>
             <p class="method-source value-mono">Walk-forward backtest · 20 trading days · 1,930 origins · RESULTS.md</p>
             <details class="maths-details">
-              <summary>See the maths ▾</summary>
+              <summary>See the maths <span class="summary-arrow" aria-hidden="true">▾</span></summary>
               <dl class="details-list">
                 <div class="details-row"><dt>90% interval coverage</dt><dd class="value-mono">90.21% (1,741 / 1,930)</dd></div>
                 <div class="details-row"><dt>50% interval coverage</dt><dd class="value-mono">51.45%</dd></div>
@@ -467,7 +467,7 @@
             <p class="method-text">GARCH(1,1) lets volatility change over time. Tested on the same 1,930 dates, both GARCH estimators gave a slightly higher average interval score than GBM (26.7007% and 26.6415% vs 26.6235% of S0). Under the rule fixed before testing, neither beats GBM, so GBM stays the default.</p>
             <p class="method-source value-mono">GARCH vs GBM · same 1,930 origins · GARCH_RESULTS.md</p>
             <details class="maths-details">
-              <summary>See the maths ▾</summary>
+              <summary>See the maths <span class="summary-arrow" aria-hidden="true">▾</span></summary>
               <dl class="details-list">
                 <div class="details-row"><dt>90% interval coverage — GBM</dt><dd class="value-mono">90.21% (1,741 / 1,930)</dd></div>
                 <div class="details-row"><dt>Full QMLE — coverage / interval score</dt><dd class="value-mono">86.74% / 26.7007%</dd></div>
@@ -528,7 +528,7 @@
             </div>
             <p class="method-source">Measured on 920 later origins (origin_index ≥ 756), different dates from the 1,930-origin GBM/GARCH table above. <code>MERTON_RESULTS.md</code> · Merton figures on this page are from that report.</p>
             <details class="maths-details">
-              <summary>See the maths ▾</summary>
+              <summary>See the maths <span class="summary-arrow" aria-hidden="true">▾</span></summary>
               <p class="method-note">Pre-fixed criteria: (1) 90% coverage within ±2 percentage points of 90%, (2) interval score lower than GBM, (3) breach-day CVaR gap smaller than GBM. Merton passed criterion 3 only; breach counts are unpaired (59 vs 52). Merton engine/estimator/verification/backtest artifacts remain, but Merton was not integrated into the API/dashboard and is not adopted.</p>
             </details>
           </section>
