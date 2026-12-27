@@ -469,11 +469,12 @@ QMLE had slightly better overall and 2026 coverage.
 demand as an optional simulation (`model=garch`, variance-target QMLE on the
 same 252-day window) alongside the default GBM, using the existing C++
 `garch_cli` engine. GBM remains the default benchmark and the dashboard labels
-GARCH as optional, not superior. Subsequent frontend work (Mineral Ivory redesign,
-hidden-by-default charts, historical-only ticker/interval animation) did not
-retune or rerun any engine or backtest; the 2026-12-22 adoption decision and all
-results in this file are unchanged. See `PROJECT_CONTEXT.md` and
-`docs/frontend-design.md` for the current application state.
+GARCH as optional, not superior. Subsequent frontend work (Weather Forecast dark
+redesign, three views, hidden-by-default charts, plot-area reveal, ticker-change
+value fade and expand-in-place details) did not retune or rerun any engine or
+backtest; the 2026-12-22 adoption decision and all results in this file are
+unchanged. See `PROJECT_CONTEXT.md` and `docs/frontend-design.md` for the
+current application state.
 
 ---
 

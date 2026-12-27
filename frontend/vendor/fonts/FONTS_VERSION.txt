@@ -1,7 +1,7 @@
 StockCast design fonts (self-hosted)
 Prepared: 2026-12-24
 
-These fonts support the Mineral Ivory redesign documented in DESIGN_GUIDELINES.md.
+These fonts support the Weather Forecast dashboard documented in DESIGN_GUIDELINES.md (Playfair Display, Lato and IBM Plex Mono are active; Newsreader and IBM Plex Sans remain for prior implementation reference).
 Files are vendored as woff2 for offline/local serving.
 
 1) Newsreader

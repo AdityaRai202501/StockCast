@@ -16,7 +16,7 @@ dS/S = mu dt + sigma dW
 S(t + dt) = S(t) * exp((mu - 0.5*sigma^2)*dt + sigma*sqrt(dt)*Z)
 ```
 
-Update note (2026-12-24): the local FastAPI bridge and Mineral Ivory dashboard are now working end to end. The dashboard exposes an optional GARCH(1,1) forecast (`model=garch`) for on-demand simulation, but GBM remains the default/benchmark. Dashboard work (including hidden-by-default charts and historical-only interval/ticker animation) did not retune or rerun any engine or backtest; the figures below are unchanged from the GBM walk-forward run on 2026-12-22. See `PROJECT_CONTEXT.md` and `docs/frontend-design.md` for the current application state.
+Update note (2026-12-24, dashboard status refreshed 2026-12-27): the local FastAPI bridge and Weather Forecast dashboard are now working end to end. The dashboard exposes an optional GARCH(1,1) forecast (`model=garch`) for on-demand simulation, but GBM remains the default/benchmark. Dashboard work (including hidden-by-default charts, chart plot reveal, ticker-change value fade and expand-in-place details) did not retune or rerun any engine or backtest; the figures below are unchanged from the GBM walk-forward run on 2026-12-22. See `PROJECT_CONTEXT.md` and `docs/frontend-design.md` for the current application state.
 
 Conventions:
 
