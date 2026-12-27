@@ -13,3 +13,4 @@ engine/build/
 
 # Python test cache
 .pytest_cache/
+.agents/
